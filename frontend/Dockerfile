@@ -2,7 +2,7 @@
 # plain HTML/JS/CSS, so it is the same for every target architecture.
 # Pinned to the Node.js 22.23.4 security release (October 2026); Dependabot
 # keeps the digests current.
-FROM --platform=$BUILDPLATFORM node:22.23.4-alpine@sha256:fe4f6d74e20370acb04ad889077d14d0f64a9c8ea6a42bc60cddf1e844699914 AS build
+FROM --platform=$BUILDPLATFORM node:22.23.5-alpine@sha256:4e5e4d771c83a7427bf92fa7706b43a3bb0e0374ff2583319a4af2e46e05e694 AS build
 
 WORKDIR /app
 COPY package.json yarn.lock .yarnrc ./
@@ -12,7 +12,7 @@ COPY . .
 RUN yarn build
 
 # Serve it with nginx, which also proxies /api to the backend. No Node.js at runtime.
-FROM nginx:1.30.6-alpine@sha256:0e52bd054126cdc040b1276c0af347aeb02a41b9cfe305d6094767ac30e97949
+FROM nginx:1.30.8-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3
 
 ENV BACKEND_URL=http://backend:8100
 COPY nginx/default.conf.template /etc/nginx/templates/default.conf.template
