@@ -101,7 +101,7 @@ def _tls_warnings(cipher, strict_error: ssl.SSLError | None) -> list[str]:
         # itself is not the known-bad list. Say what was refused.
         warnings.append(
             "A client using current TLS defaults could not complete a handshake "
-            f"({strict_error.reason or strict_error})."
+            f"({describe(strict_error)})."
         )
     if bits and bits < _MIN_STRONG_BITS:
         warnings.append(f"{name} gives only {bits}-bit encryption.")
