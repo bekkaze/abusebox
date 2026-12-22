@@ -6,6 +6,12 @@ Upgrading is `docker compose pull && docker compose up -d` unless a release says
 
 ## [Unreleased]
 
+### Fixed
+
+- A TLS warning on the SSL check could repeat OpenSSL's own error text. It now uses AbuseBox's wording, like every other failure.
+- cross-spawn 7.1.2 ([GHSA-w3gc-668g-rf8f](https://github.com/advisories/GHSA-w3gc-668g-rf8f), [GHSA-m6qr-m48x-3xhh](https://github.com/advisories/GHSA-m6qr-m48x-3xhh)). Used only when linting on a development machine, and never in the images.
+- Base images: Node.js 22.23.5 for the build and nginx 1.30.8.
+
 ## [1.6.0] - 2026-11-18
 
 Why each listing happened, whether to ask for removal, and whether the removal held. Plus a check of the mail server itself, and IPv6 in every check.

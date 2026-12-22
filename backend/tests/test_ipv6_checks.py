@@ -100,7 +100,7 @@ def test_url_validation_looks_at_the_aaaa_records_too():
 
 
 def test_ipv6_route_probe_sends_nothing_and_is_cached(monkeypatch):
-    monkeypatch.setattr(network_safety, "_ipv6_route", None)
+    monkeypatch.setattr(network_safety, "_ipv6_route", {"checked": None, "reachable": True})
     probe = mock.MagicMock()
     probe.return_value.__enter__.return_value.connect.side_effect = OSError("unreachable")
     with mock.patch("socket.socket", probe):

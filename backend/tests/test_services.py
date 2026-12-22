@@ -1167,7 +1167,14 @@ def test_a_relaxed_retry_on_a_current_version_says_what_was_refused():
     warnings = ssl_checker._tls_warnings(("ECDHE-RSA-AES256-SHA", "TLSv1.2", 256), error)
     assert len(warnings) == 1
     assert "current TLS defaults" in warnings[0]
-    assert "SSLV3_ALERT_HANDSHAKE_FAILURE" in warnings[0]
+    assert "share no usable TLS settings" in warnings[0]
+
+
+def test_a_tls_warning_never_repeats_the_exceptions_own_text():
+    # A reason OpenSSL gave no name for used to fall through to str(exc).
+    error = ssl.SSLError(1, "[SSL] unknown error (_ssl.c:1082) /usr/lib/libssl.so")
+    warnings = ssl_checker._tls_warnings(("ECDHE-RSA-AES256-SHA", "TLSv1.2", 256), error)
+    assert warnings == ["A client using current TLS defaults could not complete a handshake (the TLS handshake failed)."]
 
 
 def test_a_certificate_error_is_not_retried_with_relaxed_settings():

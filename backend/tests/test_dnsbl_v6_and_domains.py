@@ -73,22 +73,18 @@ def test_ipv6_test_points_are_the_ipv4_ones_mapped():
 
 
 def test_only_ipv6_capable_zones_are_queried_for_ipv6():
-    v6 = dnsbl.providers_for("ip", "ipv6")
-    assert "zen.spamhaus.org" in v6
-    assert "b.barracudacentral.org" in v6
-    assert "bl.spamcop.net" in v6
-    assert "dnsbl-1.uceprotect.net" in v6
+    v6 = set(dnsbl.providers_for("ip", "ipv6"))
+    assert v6 >= {"zen.spamhaus.org", "b.barracudacentral.org", "bl.spamcop.net", "dnsbl-1.uceprotect.net"}
     # A zone with no IPv6 support is not asked and so is never "no answer".
-    assert "psbl.surriel.com" not in v6
-    assert "truncate.gbudb.net" not in v6
+    assert v6.isdisjoint({"psbl.surriel.com", "truncate.gbudb.net"})
 
 
 def test_the_ipv6_only_zone_is_excluded_from_ipv4():
-    assert "bl.ipv6.spameatingmonkey.net" in dnsbl.providers_for("ip", "ipv6")
-    assert "bl.ipv6.spameatingmonkey.net" not in dnsbl.providers_for("ip", "ipv4")
-    # ...and its IPv4 sibling is the other way round.
-    assert "bl.spameatingmonkey.net" in dnsbl.providers_for("ip", "ipv4")
-    assert "bl.spameatingmonkey.net" not in dnsbl.providers_for("ip", "ipv6")
+    v6_zone, v4_zone = "bl.ipv6.spameatingmonkey.net", "bl.spameatingmonkey.net"
+    both = {v6_zone, v4_zone}
+    # Each family gets its own zone, and only that one of the pair.
+    assert both.intersection(dnsbl.providers_for("ip", "ipv6")) == {v6_zone}
+    assert both.intersection(dnsbl.providers_for("ip", "ipv4")) == {v4_zone}
 
 
 def test_domain_zones_are_not_mixed_into_ip_zones():
@@ -269,8 +265,7 @@ def test_a_domain_is_checked_against_both_its_address_and_its_name():
     assert result["checked_address"] == "203.0.113.25"
     assert result["checked_domain"] == "example.com"
     # Both families of zone were asked.
-    assert "zen.spamhaus.org" in result["providers"]
-    assert "dbl.spamhaus.org" in result["providers"]
+    assert {"zen.spamhaus.org", "dbl.spamhaus.org"}.issubset(result["providers"])
     assert result["is_blacklisted"] is True
     assert [entry["provider"] for entry in result["detected_on"]] == ["dbl.spamhaus.org"]
 
@@ -398,9 +393,9 @@ def test_a_list_that_requires_a_key_is_skipped_without_one(monkeypatch):
 def test_a_list_with_an_optional_key_is_queried_either_way(monkeypatch):
     # Spamhaus has a free public mirror, so it is never skipped.
     monkeypatch.delenv("SPAMHAUS_DQS_KEY", raising=False)
-    assert "zen.spamhaus.org" in dnsbl.providers_for("ip", "ipv4")
+    assert {"zen.spamhaus.org"}.issubset(dnsbl.providers_for("ip", "ipv4"))
     monkeypatch.setenv("SPAMHAUS_DQS_KEY", "sk123")
-    assert "zen.spamhaus.org" in dnsbl.providers_for("ip", "ipv4")
+    assert {"zen.spamhaus.org"}.issubset(dnsbl.providers_for("ip", "ipv4"))
 
 
 # --- a query that cannot be asked -------------------------------------------
@@ -419,10 +414,10 @@ def test_a_name_too_long_to_query_does_not_blame_the_zone():
          mock.patch.object(dnsbl, "_answers_test_points", return_value=True):
         result = dnsbl.check_dnsbl_providers(long_domain)
 
-    assert "dbl.spamhaus.org" not in result["providers"]
-    assert "dbl.spamhaus.org" not in result["failed_providers"]
+    assert {"dbl.spamhaus.org"}.isdisjoint(result["providers"])
+    assert {"dbl.spamhaus.org"}.isdisjoint(result["failed_providers"])
     # The IP zones are unaffected: the address is short.
-    assert "zen.spamhaus.org" in result["providers"]
+    assert {"zen.spamhaus.org"}.issubset(result["providers"])
 
 
 def test_a_short_domain_still_reaches_the_domain_zones():
@@ -430,7 +425,7 @@ def test_a_short_domain_still_reaches_the_domain_zones():
          mock.patch.object(dnsbl, "_lookup", _answers({})), \
          mock.patch.object(dnsbl, "_answers_test_points", return_value=True):
         result = dnsbl.check_dnsbl_providers("example.com")
-    assert "dbl.spamhaus.org" in result["providers"]
+    assert {"dbl.spamhaus.org"}.issubset(result["providers"])
 
 
 # --- target_address, which the public quick check guards with ----------------

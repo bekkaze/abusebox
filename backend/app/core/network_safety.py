@@ -85,22 +85,24 @@ def resolve_public_addresses(hostname: str) -> list[str]:
 # only for being global unicast that will not move.
 _IPV6_PROBE = ("2001:500:2f::f", 53)
 _IPV6_ROUTE_TTL = 300.0
-_ipv6_route: tuple[float, bool] | None = None
+# When it was last looked up, and the answer. A dict changed in place, like the
+# scheduler's state, rather than a global rebound on every lookup.
+_ipv6_route: dict[str, float | bool | None] = {"checked": None, "reachable": False}
 
 
 def has_ipv6_route() -> bool:
     """Whether this machine has a route to the IPv6 internet. Cached briefly."""
-    global _ipv6_route
     now = time.monotonic()
-    if _ipv6_route is not None and now - _ipv6_route[0] < _IPV6_ROUTE_TTL:
-        return _ipv6_route[1]
+    checked = _ipv6_route["checked"]
+    if checked is not None and now - checked < _IPV6_ROUTE_TTL:
+        return bool(_ipv6_route["reachable"])
     try:
         with socket.socket(socket.AF_INET6, socket.SOCK_DGRAM) as sock:
             sock.connect(_IPV6_PROBE)
         reachable = True
     except OSError:
         reachable = False
-    _ipv6_route = (now, reachable)
+    _ipv6_route.update(checked=now, reachable=reachable)
     return reachable
 
 
