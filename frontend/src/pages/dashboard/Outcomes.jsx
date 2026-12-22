@@ -190,8 +190,12 @@ function Report({ data }) {
               <Field name="Median-Wait">{duration(removals.median_hours_to_clear)}</Field>
               <Field name="Held"><span className="tabular-nums">{removals.held}</span></Field>
               <Field name="Came-Back"><span className="tabular-nums">{removals.relisted}</span></Field>
+              {removals.not_known > 0 && <Field name="Not-Known"><span className="tabular-nums">{removals.not_known}</span></Field>}
             </Fields>
-            <p className="mt-3 text-xs text-ink-2">Held means still clear 30 days after the list removed it.</p>
+            <p className="mt-3 text-xs text-ink-2">
+              Held means the list was asked again 30 days after it removed the asset, and it was still clear.
+              {removals.not_known > 0 && ' Not known means nothing has checked since, or the list has not answered.'}
+            </p>
           </Section>
         </div>
       </div>

@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-from sqlalchemy import Boolean, ForeignKey, Integer, String
+from sqlalchemy import JSON, Boolean, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.session import Base
@@ -28,6 +28,11 @@ class Hostname(Base):
     is_monitor_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     status: Mapped[str] = mapped_column(String(20), default="active", nullable=False)
     is_blacklisted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # The lists behind is_blacklisted: every listing that has been announced
+    # and not seen to clear. Kept here because no single check knows it. A list
+    # that does not answer says nothing, and its listing stays open until it
+    # does. NULL until the first check after the upgrade to 1.7.
+    open_listings: Mapped[list | None] = mapped_column(JSON(none_as_null=True), nullable=True)
 
     # Check toggles — which tools to run during monitoring
     check_blacklist: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)

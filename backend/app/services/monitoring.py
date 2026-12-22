@@ -36,35 +36,34 @@ def latest_check(db: Session, hostname_id: int) -> CheckHistory | None:
     )
 
 
-# How far back a list's last answer is looked for. Past this a list that never
-# answers stops holding a listing open: about two days at the default interval.
-_ANSWER_SCAN = 8
+# How far back an upgraded asset's open listings are looked for, once.
+_UPGRADE_SCAN = 50
 
 
-def known_listings(db: Session, hostname_id: int) -> set[str] | None:
-    """Lists the asset is on, by the last answer each one gave.
+def open_listings(db: Session, hostname: Hostname) -> set[str]:
+    """Lists the asset is on: announced, and not seen to clear since.
 
-    None when no recent check has a blacklist result to go by.
+    Only what was announced counts. A listing first seen in a check that was
+    inconclusive has had no event or alert, so it must still look new to the
+    first check that can report it.
     """
+    if hostname.open_listings is not None:
+        return set(hostname.open_listings)
+    # Not checked since the upgrade to 1.7. Earlier releases kept only the
+    # yes or no, taken from the last check that was conclusive.
+    if not hostname.is_blacklisted:
+        return set()
     rows = (
         db.query(CheckHistory.result)
-        .filter(CheckHistory.hostname_id == hostname_id)
+        .filter(CheckHistory.hostname_id == hostname.id)
         .order_by(CheckHistory.id.desc())
-        .limit(_ANSWER_SCAN)
-        .all()
+        .limit(_UPGRADE_SCAN)
     )
-    answers: dict[str, bool] = {}
     for (result,) in rows:
         state = blacklist_state(result)
-        if state is None:
-            continue
-        listed, unanswered = set(state["listed"]), unanswered_lists(result)
-        for provider in state["providers"]:
-            if provider not in unanswered or provider in listed:
-                answers.setdefault(provider, provider in listed)
-    if not answers:
-        return None
-    return {provider for provider, listed in answers.items() if listed}
+        if state is not None and not state["inconclusive"]:
+            return set(state["listed"])
+    return set()
 
 
 def record_check(db: Session, hostname: Hostname, result: dict[str, Any], *, notify: bool = True) -> list[AssetEvent]:
@@ -77,13 +76,15 @@ def record_check(db: Session, hostname: Hostname, result: dict[str, Any], *, not
     previous_result = previous.result if previous else None
 
     was_blacklisted = hostname.is_blacklisted
-    listed_before = known_listings(db, hostname.id)
+    listed_before = open_listings(db, hostname)
     bl = blacklist_state(result)
     # Errored or inconclusive DNSBL runs keep the previous status, and so does
-    # a listing whose own list did not answer.
+    # a listing whose own list did not answer. A list that was not asked at all
+    # (dropped in an upgrade, or its key removed) is let go.
     if bl is not None and not bl["inconclusive"]:
-        still = (listed_before or set()) & unanswered_lists(result)
-        hostname.is_blacklisted = bool(bl["listed"]) or bool(still)
+        listed_now = set(bl["listed"]) | (listed_before & unanswered_lists(result))
+        hostname.is_blacklisted = bool(listed_now)
+        hostname.open_listings = sorted(listed_now)
     hostname.last_checked = datetime.now(UTC)
     remember_role(hostname, split_result(result))
 

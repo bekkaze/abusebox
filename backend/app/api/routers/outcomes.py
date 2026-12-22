@@ -27,7 +27,7 @@ def _period(
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Give a start date as well.")
         return now - timedelta(days=days), now
     first = datetime.combine(start, time.min, UTC)
-    last = min(datetime.combine(end, time.min, UTC) + timedelta(days=1), now) if end else now
+    last = min(datetime.combine(end, time.max, UTC), now) if end else now
     if first >= last:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="The start date must come before the end date and not be in the future.")
     if last - first > timedelta(days=_MAX_DAYS):

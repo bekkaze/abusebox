@@ -4,13 +4,14 @@ How many listings appeared, how long they lasted, how long a removal request
 took to work, and how often the removal held. Two equal periods side by side,
 so the question "is this getting better" has an answer.
 
-Everything is counted from the activity log and the removal requests. Three
+Everything is counted from the activity log and the removal requests. Some
 limits are stated rather than hidden:
 
 * AbuseBox sees a listing at the check that finds it, so a duration is only as
   fine as the check interval.
 * A listing already present when its asset was added, or whose start has been
   pruned, has no known beginning. It is counted, and left out of durations.
+* A removal held only if the list was asked again after 30 days and said no.
 * History removed by the retention setting cannot be counted, so the result
   says which dates it covers. Deleting an asset deletes its history too.
 
@@ -23,7 +24,7 @@ from __future__ import annotations
 import csv
 import io
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from statistics import median
 from typing import Any
@@ -36,7 +37,8 @@ from app.core.timeutil import as_utc, naive_utc, to_utc_iso
 from app.models import AssetEvent, CheckHistory, Hostname, RemovalRequest
 from app.services.causes import CAUSE_TEXT
 from app.services.dnsbl import LISTS_BY_ZONE, describe_listing
-from app.services.health import split_result
+from app.services.health import blacklist_state, split_result, unanswered_lists
+from app.services.monitoring import open_listings
 from app.services.removals import RELIST_WINDOW
 
 _LISTING_EVENTS = ("blacklist.listed", "blacklist.changed", "blacklist.delisted")
@@ -49,10 +51,14 @@ class Episode:
 
     hostname_id: int
     provider: str
-    start: datetime | None      # None: it was already listed when the record begins
+    start: datetime | None      # None: the record does not say when it began
+    since: datetime             # when it can have begun at the earliest
     check_id: int | None = None
     first_check: bool = False   # found by the asset's first check, so it may be older
     end: datetime | None = None
+    # Over, with no check that saw it clear: AbuseBox stopped asking that list,
+    # or the asset was pointed at another address. Neither cleared nor listed.
+    lost: bool = False
 
     @property
     def hours(self) -> float | None:
@@ -65,42 +71,68 @@ class Episode:
 class Period:
     start: datetime
     end: datetime
-    episodes: list[Episode] = field(default_factory=list)
 
     def holds(self, when: datetime | None) -> bool:
         return when is not None and self.start <= when < self.end
 
+    def listed_at_end(self, episode: Episode) -> bool:
+        return not episode.lost and episode.since < self.end and (episode.end is None or episode.end >= self.end)
 
-def listing_episodes(db: Session, user_id: int, until: datetime) -> list[Episode]:
+    def touches(self, episode: Episode) -> bool:
+        if episode.lost:
+            return self.holds(episode.start)
+        return episode.since < self.end and (episode.end is None or episode.end >= self.start)
+
+
+def listing_episodes(db: Session, user_id: int) -> list[Episode]:
+    """Every listing the activity log knows of, squared with what is open now.
+
+    The log alone is not enough at either end: pruning removes the start of a
+    long listing, and a list AbuseBox no longer asks never logs a clearing.
+    """
+    assets = {asset.id: asset for asset in db.query(Hostname).filter(Hostname.user_id == user_id).all()}
     rows = (
         db.query(AssetEvent.hostname_id, AssetEvent.check_id, AssetEvent.details, AssetEvent.created)
         .join(Hostname, Hostname.id == AssetEvent.hostname_id)
-        .filter(Hostname.user_id == user_id, AssetEvent.event_type.in_(_LISTING_EVENTS),
-                AssetEvent.created < naive_utc(until))
+        .filter(Hostname.user_id == user_id, AssetEvent.event_type.in_(_LISTING_EVENTS))
         .order_by(AssetEvent.created, AssetEvent.id)
         .all()
     )
     first_checks = _first_check_ids(db, user_id)
     episodes: list[Episode] = []
     running: dict[tuple[int, str], Episode] = {}
+    cleared: dict[tuple[int, str], datetime] = {}
+
+    def earliest(key: tuple[int, str]) -> datetime:
+        return cleared.get(key) or as_utc(assets[key[0]].created)
+
     for hostname_id, check_id, details, created in rows:
         created = as_utc(created)
         details = details or {}
         for provider in details.get("removed") or []:
-            episode = running.pop((hostname_id, provider), None)
+            key = (hostname_id, provider)
+            episode = running.pop(key, None)
             if episode is None:
-                episode = Episode(hostname_id, provider, None)
+                episode = Episode(hostname_id, provider, None, earliest(key))
                 episodes.append(episode)
-            episode.end = created
+            episode.end = cleared[key] = created
         for provider in details.get("added") or []:
-            # An event can name a list that is already open, when the check
-            # before it was inconclusive. That is the same listing, not another.
-            if (hostname_id, provider) in running:
+            # Releases before 1.7 could log a listing again while it was open,
+            # after a check that got no answer. It is the same listing.
+            key = (hostname_id, provider)
+            if key in running:
                 continue
-            episode = Episode(hostname_id, provider, created, check_id,
-                              first_check=check_id is not None and first_checks.get(hostname_id) == check_id)
-            running[(hostname_id, provider)] = episode
-            episodes.append(episode)
+            running[key] = Episode(hostname_id, provider, created, created, check_id,
+                                   first_check=check_id is not None and first_checks.get(hostname_id) == check_id)
+            episodes.append(running[key])
+
+    for asset in assets.values():
+        for provider in open_listings(db, asset):
+            key = (asset.id, provider)
+            if running.pop(key, None) is None:
+                episodes.append(Episode(asset.id, provider, None, earliest(key)))
+    for episode in running.values():
+        episode.lost = True
     return episodes
 
 
@@ -150,24 +182,50 @@ def _share(part: int, whole: int) -> int | None:
     return round(100 * part / whole) if whole else None
 
 
-def _summarize(period: Period, episodes: list[Episode], requests: list[RemovalRequest]) -> dict[str, Any]:
+# Checks to look through for one that says whether a removal lasted.
+_FOLLOW_UP_CHECKS = 20
+
+
+def _followed_up(db: Session, request: RemovalRequest) -> bool:
+    """Whether the list was asked again once the window was over, and said no.
+
+    A removal nobody watched has not held as far as AbuseBox knows. Monitoring
+    may have been off, or the list silent ever since.
+    """
+    due = as_utc(request.cleared_at) + RELIST_WINDOW
+    after = db.query(CheckHistory.result).filter(
+        CheckHistory.hostname_id == request.hostname_id, CheckHistory.created >= naive_utc(due))
+    first = after.order_by(CheckHistory.created, CheckHistory.id).limit(_FOLLOW_UP_CHECKS).all()
+    # And the newest, for a list that was silent through all of those.
+    newest = after.order_by(CheckHistory.created.desc(), CheckHistory.id.desc()).limit(1).all()
+    for (result,) in first + newest:
+        state = blacklist_state(result)
+        if state is None or request.provider not in state["providers"]:
+            continue
+        if request.provider in state["listed"]:
+            return False
+        if request.provider not in unanswered_lists(result):
+            return True
+    return False
+
+
+def _summarize(db: Session, period: Period, episodes: list[Episode], requests: list[RemovalRequest]) -> dict[str, Any]:
     new = [e for e in episodes if period.holds(e.start)]
     ended = [e for e in episodes if period.holds(e.end)]
-    open_at_end = [e for e in episodes if (e.start is None or e.start < period.end) and (e.end is None or e.end >= period.end)]
-    active = [e for e in episodes if (e.start is None or e.start < period.end) and (e.end is None or e.end >= period.start)]
 
     asked = [r for r in requests if period.holds(as_utc(r.requested_at))]
     cleared = [r for r in requests if period.holds(as_utc(r.cleared_at))]
     relisted = [r for r in requests if period.holds(as_utc(r.relisted_at))]
-    held = [r for r in requests
-            if r.cleared_at and not r.relisted_at and period.holds(as_utc(r.cleared_at) + RELIST_WINDOW)]
+    due = [r for r in requests
+           if r.cleared_at and not r.relisted_at and period.holds(as_utc(r.cleared_at) + RELIST_WINDOW)]
+    held = [r for r in due if _followed_up(db, r)]
     return {
         "start": to_utc_iso(period.start),
         "end": to_utc_iso(period.end),
         "new_listings": len(new),
         "listings_cleared": len(ended),
-        "still_listed": len(open_at_end),
-        "assets_affected": len({e.hostname_id for e in active}),
+        "still_listed": sum(1 for e in episodes if period.listed_at_end(e)),
+        "assets_affected": len({e.hostname_id for e in episodes if period.touches(e)}),
         "median_hours_listed": _median([e.hours for e in ended if e.hours is not None]),
         "removals": {
             "requested": len(asked),
@@ -178,6 +236,7 @@ def _summarize(period: Period, episodes: list[Episode], requests: list[RemovalRe
             ]),
             "held": len(held),
             "relisted": len(relisted),
+            "not_known": len(due) - len(held),
             "held_percent": _share(len(held), len(held) + len(relisted)),
         },
     }
@@ -192,7 +251,7 @@ def _by_list(period: Period, episodes: list[Episode], requests: list[RemovalRequ
             rows[episode.provider]["cleared"] += 1
             if episode.hours is not None:
                 rows[episode.provider]["hours"].append(episode.hours)
-        if (episode.start is None or episode.start < period.end) and (episode.end is None or episode.end >= period.end):
+        if period.listed_at_end(episode):
             rows[episode.provider]["still_listed"] += 1
     for request in requests:
         if period.holds(as_utc(request.relisted_at)):
@@ -229,7 +288,7 @@ def outcomes(db: Session, user_id: int, *, start: datetime, end: datetime, reten
     period = Period(start, end)
     before = Period(start - (end - start), start)
 
-    episodes = listing_episodes(db, user_id, end)
+    episodes = listing_episodes(db, user_id)
     requests = (
         db.query(RemovalRequest).join(Hostname, Hostname.id == RemovalRequest.hostname_id)
         .filter(Hostname.user_id == user_id).all()
@@ -251,8 +310,8 @@ def outcomes(db: Session, user_id: int, *, start: datetime, end: datetime, reten
             "retention_days": retention_days,
         },
         "assets": {"total": len(hostnames), "monitored": sum(1 for _, monitored in hostnames if monitored)},
-        "current": _summarize(period, episodes, requests),
-        "previous": _summarize(before, episodes, requests),
+        "current": _summarize(db, period, episodes, requests),
+        "previous": _summarize(db, before, episodes, requests),
         "over_time": _over_time(period, episodes),
         "by_list": _by_list(period, episodes, requests),
         "by_cause": [
@@ -276,6 +335,7 @@ _ROWS = (
     ("Median hours from request to clear", ("removals", "median_hours_to_clear")),
     ("Removals that held 30 days", ("removals", "held")),
     ("Removals relisted", ("removals", "relisted")),
+    ("Removals not checked after 30 days", ("removals", "not_known")),
     ("Held, percent", ("removals", "held_percent")),
 )
 

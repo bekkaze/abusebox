@@ -48,10 +48,10 @@ def detect_events(
     With no previous result (first check), only problems are reported, so a new
     asset that is already listed or down still shows up in the activity log.
 
-    *listed_before* is where the asset was last known to be listed, list by
-    list (monitoring.known_listings). *previous* alone cannot say that: when it
-    was inconclusive, or one list did not answer it, a listing looks new again
-    at the next check.
+    *listed_before* is every listing already announced and still open
+    (monitoring.open_listings), and is what decides the blacklist events when
+    given. *previous* alone cannot: after a check that got no answer an old
+    listing looks new, and a new one can look old.
     """
     events: list[dict[str, Any]] = []
     first_check = previous is None
@@ -66,7 +66,7 @@ def detect_events(
             old_set = set(listed_before)
             # A list that did not answer this time has not delisted anything.
             new_set |= old_set & unanswered_lists(current)
-        if old_bl is not None:
+        if old_bl is not None or listed_before is not None:
             # A list AbuseBox no longer checks (e.g. removed in an upgrade)
             # hasn't delisted the asset; ignore it on both sides.
             old_set &= set(new_bl["providers"])
@@ -82,7 +82,7 @@ def detect_events(
                 "blacklist.delisted", "success", "No longer listed on any blacklist",
                 removed=sorted(old_set),
             ))
-        elif is_blacklisted and old_bl is not None and new_set != old_set:
+        elif is_blacklisted and (old_bl is not None or listed_before is not None) and new_set != old_set:
             added, removed = sorted(new_set - old_set), sorted(old_set - new_set)
             if added:
                 events.append(_event(

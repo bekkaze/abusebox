@@ -35,14 +35,14 @@ persistence:
 admin:
   username: admin
   email: admin@abusebox.local
-  # Empty: the first start generates a password into the data volume.
-  # Read once, on the first start only.
-  password: ""
+  # Left out, the first start generates a password into the data volume. Set
+  # one here to choose it yourself. Read once, on the first start only.
+  # password: <your own>
 
 # Any setting from docs/configuration.md, as plain environment variables.
 env: {}
   # SMTP_HOST: smtp.example.com
-  # MAILCHECK_HELO: monitor.example.com
+  # MAIL_CHECK_HELO: monitor.example.com
 
 # Secrets or ConfigMaps to read as environment variables, for the settings
 # that are not for a values file: SMTP_PASSWORD, ABUSEIPDB_API_KEY and so on.

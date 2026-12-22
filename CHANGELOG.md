@@ -14,7 +14,7 @@ Nothing about your current scores changes on upgrade. **If you run AbuseBox with
 
 ### Added
 
-- **Outcomes**, a new page: listings that appeared and cleared, how long they lasted, how long a removal took, and whether it held for 30 days, by list and by cause, next to the period before. It says which dates the data covers. Times are only as fine as your check interval, and a listing that was already there when you added the asset is counted but not timed.
+- **Outcomes**, a new page: listings that appeared and cleared, how long they lasted, how long a removal took, and whether it still held 30 days later, by list and by cause, next to the period before. It says which dates the data covers. Times are only as fine as your check interval, and a listing that was already there when you added the asset is counted but not timed.
 - Outcomes export to CSV and JSON. The files hold totals only, with no hostname or address. AbuseBox sends them nowhere.
 - **Risk score over time** on each asset, with the cause of every move of 10 points or more. Past checks are scored again from their stored results, so the history is there from the first day. A check whose blacklists did not answer is a gap, not a recovery.
 - **Biggest movers** on the dashboard: whose score rose or fell most in the last 7 days, and why.
@@ -26,8 +26,10 @@ Nothing about your current scores changes on upgrade. **If you run AbuseBox with
 
 ### Fixed
 
-- **A listing could be logged, and alerted, twice.** When a check got no answer from the blacklists, the next one that did reported the same listing as new. If the listing had cleared by then, the clearing was never logged at all. AbuseBox now goes by each list's last answer.
-- A list that did not answer no longer reads as a delisting while the other lists did.
+- **A listing could be logged, and alerted, twice.** When a check got no answer from the blacklists, the next one that did reported the same listing as new. If the listing had cleared by then, the clearing was never logged at all. A listing now stays open until its own list answers that it is gone, however long that takes.
+- A list that did not answer no longer reads as a delisting while the other lists did. The asset stays listed, and says which list went silent.
+- A listing first seen in a check that was too incomplete to report could go without an alert. It is now announced by the next check that is complete.
+- Pointing an asset at another address no longer carries the old address's listing over.
 - Changing `.env` and running `docker compose up -d` could leave the UI answering 502, because only the backend was recreated and it had moved to another address. The frontend now restarts with it. `git pull` for this one, since it is in `docker-compose.yml`.
 - One row a bulk or CIDR import could not save no longer loses the rows before it.
 - A TLS warning on the SSL check could repeat OpenSSL's own error text. It now uses AbuseBox's wording, like every other failure.

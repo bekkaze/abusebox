@@ -10,8 +10,9 @@ Two things keep the line honest:
 * The whole line uses one score model and the asset's role as it is now. Points
   scored different ways would show moves that never happened.
 * A check that got no answer is not a recovery. A blacklist run that was
-  inconclusive leaves a gap, and any other check that failed is left out when a
-  move is explained, so "certificate check timed out" is never reported as the
+  inconclusive leaves a gap, and so does one where a list that had the asset
+  listed did not answer. Any other check that failed is left out when a move is
+  explained, so "certificate check timed out" is never reported as the
   certificate being fixed.
 """
 
@@ -26,7 +27,7 @@ from sqlalchemy.orm import Session
 from app.core.timeutil import as_utc, naive_utc, to_utc_iso
 from app.models import CheckHistory, Hostname, RemovalRequest
 from app.services.dnsbl import describe_listing
-from app.services.health import blacklist_state, domain_expiry_days, server_state, split_result, ssl_state, summarize
+from app.services.health import blacklist_state, domain_expiry_days, server_state, split_result, ssl_state, summarize, unanswered_lists
 from app.services.removals import relisted_providers, requests_by_asset
 from app.services.roles import UNKNOWN, role_of
 
@@ -62,10 +63,9 @@ def _current_role(hostname: Hostname, latest: dict | None) -> str:
 def _unanswered(parts: dict, result: dict | None, model: int, role: str) -> set[str]:
     """Factors this check says nothing about, because their check failed."""
     missing = set()
-    if "blacklist" in parts:
-        state = blacklist_state(result)
-        if state is None or state["inconclusive"]:
-            missing.add("blacklist")
+    state = blacklist_state(result)
+    if state is None or state["inconclusive"]:
+        missing.add("blacklist")
     mail = parts.get("mail_server")
     if model == 2 and role == "mail":
         smtp = (mail.get("smtp") or {}) if isinstance(mail, dict) and not mail.get("error") else {}
@@ -107,10 +107,13 @@ def score_check(
     return {
         "check_id": check.id,
         "date": to_utc_iso(created),
-        "score": None if "blacklist" in unanswered else health["risk"]["score"],
+        # An asset without the blacklist check still has a score. One whose
+        # blacklist check failed does not.
+        "score": None if "blacklist" in unanswered and "blacklist" in parts else health["risk"]["score"],
         "factors": {item["factor"]: item for item in health["risk"]["factors"]},
         "unanswered": unanswered,
         "listed": set(state["listed"]) if state else set(),
+        "silent": unanswered_lists(check.result),
     }
 
 
@@ -145,25 +148,40 @@ def explain_move(before: dict[str, Any], after: dict[str, Any]) -> str | None:
     return detail[:1].upper() + detail[1:]
 
 
+# Earlier checks read to learn what was listed when the line starts.
+_LEAD_IN = 10
+
+
 def risk_history(db: Session, hostname: Hostname, *, model: int, limit: int = 100) -> dict[str, Any]:
     """Scores for the asset's last *limit* checks, oldest first, and the moves."""
     checks = (
         db.query(CheckHistory)
         .filter(CheckHistory.hostname_id == hostname.id)
         .order_by(CheckHistory.created.desc(), CheckHistory.id.desc())
-        .limit(limit)
+        .limit(limit + _LEAD_IN)
         .all()
     )[::-1]
+    lead_in, checks = checks[:-limit], checks[-limit:]
     requests = requests_by_asset(db, [hostname.id]).get(hostname.id, [])
     role = _current_role(hostname, checks[-1].result) if checks else UNKNOWN
 
     points, moves = [], []
     last = None
+    listed: set[str] = set()  # by each list's last answer up to this check
+    for check in lead_in:
+        state = blacklist_state(check.result)
+        if state is not None and not state["inconclusive"]:
+            listed = set(state["listed"]) | (listed & unanswered_lists(check.result))
     for check in checks:
         point = score_check(hostname, check, model=model, role=role, requests=requests)
+        held = listed & (point["silent"] - point["listed"])
+        if held:
+            point["score"] = None
+        if "blacklist" not in point["unanswered"]:
+            listed = point["listed"] | held
         points.append({
             "check_id": point["check_id"], "date": point["date"], "score": point["score"],
-            "unanswered": sorted(FACTOR_NAMES[name] for name in point["unanswered"] if name == "blacklist"),
+            "unanswered": [FACTOR_NAMES["blacklist"]] if point["score"] is None else [],
         })
         if point["score"] is None:
             continue
@@ -222,6 +240,11 @@ def biggest_movers(db: Session, user_id: int, *, model: int, days: int = 7, limi
         before = score_check(hostname, first, model=model, role=role, requests=requests.get(pk, []))
         after = score_check(hostname, last, model=model, role=role, requests=requests.get(pk, []))
         if before["score"] is None or after["score"] is None or before["score"] == after["score"]:
+            continue
+        # A list that answered in one of the two and not in the other cannot
+        # say whether anything changed.
+        listed = after["listed"] | before["listed"] | set(hostname.open_listings or [])
+        if listed & ((before["silent"] - before["listed"]) | (after["silent"] - after["listed"])):
             continue
         reason = explain_move(before, after)
         if reason is None:

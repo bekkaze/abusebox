@@ -40,6 +40,8 @@ def world(client, admin_headers):
                     db.add(check)
                     db.commit()
                     check_id = check.id
+                asset.open_listings = sorted((set(asset.open_listings or []) | set(added)) - set(removed))
+                asset.is_blacklisted = bool(asset.open_listings)
                 db.add(AssetEvent(hostname_id=asset.id, check_id=check_id, severity="info", title="t", created=_ago(days),
                                   event_type="blacklist.listed" if added else "blacklist.delisted",
                                   details={"added": list(added), "removed": list(removed)}))
@@ -50,6 +52,19 @@ def world(client, admin_headers):
                 db.add(RemovalRequest(hostname_id=asset.id, provider=COP, readiness=readiness, requested_at=_ago(asked),
                                       cleared_at=None if cleared is None else _ago(cleared),
                                       relisted_at=None if relisted is None else _ago(relisted)))
+                db.commit()
+
+            @staticmethod
+            def check(days, listed=(), silent=(), providers=(ZEN, COP)):
+                db.add(CheckHistory(hostname_id=asset.id, created=_ago(days), result={"blacklist": {
+                    "providers": list(providers), "failed_providers": list(silent),
+                    "detected_on": [{"provider": p} for p in listed]}}))
+                db.commit()
+
+            @staticmethod
+            def asset_is(**values):
+                for name, value in values.items():
+                    setattr(asset, name, value)
                 db.commit()
 
             @staticmethod
@@ -101,9 +116,57 @@ def test_removals_are_followed_to_the_end(world):
     world.request(20, cleared=19, relisted=10)
     world.request(8, cleared=5, readiness="blocked")     # cleared, too soon to say it held
     world.request(2)
+    world.check(20)                                      # the one that shows the first removal lasted
     removals = world.report()["current"]["removals"]
     assert removals == {"requested": 3, "requested_against_advice": 1, "cleared": 2, "median_hours_to_clear": 48,
-                        "held": 1, "relisted": 1, "held_percent": 50}
+                        "held": 1, "relisted": 1, "not_known": 0, "held_percent": 50}
+
+
+@pytest.mark.parametrize("checks", [
+    [],                                                  # monitoring was off
+    [{"days": 40}],                                      # last asked before the 30 days were up
+    [{"days": 20, "silent": [COP]}],                     # asked, no answer
+    [{"days": 20, "providers": [ZEN]}],                  # not asked
+    [{"days": 20, "listed": [COP]}, {"days": 1}],        # back, and nobody saw when
+])
+def test_a_removal_nobody_followed_up_has_not_held(world, checks):
+    world.request(55, cleared=54)
+    for check in checks:
+        world.check(**check)
+    removals = world.report()["current"]["removals"]
+    assert (removals["held"], removals["not_known"], removals["held_percent"]) == (0, 1, None)
+
+
+def test_a_list_that_answers_late_still_settles_a_removal(world):
+    world.request(55, cleared=54)
+    for days in range(24, 2, -1):
+        world.check(days, silent=[COP])
+    world.check(1)
+    assert world.report()["current"]["removals"]["held"] == 1
+
+
+def test_a_listing_whose_start_was_pruned_is_still_listed(world):
+    world.asset_is(open_listings=[ZEN], is_blacklisted=True)
+    report = world.report(retention_days=90)
+    now = report["current"]
+    assert (now["new_listings"], now["still_listed"], now["assets_affected"]) == (0, 1, 1)
+    assert now["median_hours_listed"] is None
+    assert [(row["provider"], row["still_listed"]) for row in report["by_list"]] == [(ZEN, 1)]
+
+
+def test_a_list_no_longer_asked_is_not_still_listing(world):
+    world.event(60, added=["cbl.abuseat.org"])
+    world.asset_is(open_listings=[], is_blacklisted=False)
+    report = world.report()
+    assert (report["current"]["still_listed"], report["current"]["assets_affected"]) == (0, 0)
+    assert report["current"]["listings_cleared"] == 0 and report["by_list"] == []
+
+
+def test_an_asset_not_checked_since_the_upgrade_is_read_from_its_checks(world):
+    world.event(10, added=[ZEN])
+    world.check(10, listed=[ZEN])
+    world.asset_is(open_listings=None, is_blacklisted=True)
+    assert world.report()["current"]["still_listed"] == 1
 
 
 def test_causes_come_from_the_codes_and_are_never_guessed(world):
@@ -159,6 +222,8 @@ def test_periods_can_be_given_as_dates(client, admin_headers, world):
     params = {"start": str(today - timedelta(days=10)), "end": str(today - timedelta(days=5))}
     report = client.get("/outcomes/", params=params, headers=admin_headers).json()
     assert report["current"]["new_listings"] == 1 and report["current"]["listings_cleared"] == 0
+    far = {"start": str(today - timedelta(days=10)), "end": "9999-12-31"}
+    assert client.get("/outcomes/", params=far, headers=admin_headers).json()["current"]["new_listings"] == 1
     for bad in ({"start": str(today + timedelta(days=3))}, {"end": str(today)}, {"start": "2020-01-01"},
                 {"start": str(today), "end": str(today - timedelta(days=2))}):
         assert client.get("/outcomes/", params=bad, headers=admin_headers).status_code == 400

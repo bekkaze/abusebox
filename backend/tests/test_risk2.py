@@ -18,7 +18,8 @@ from app.services.monitoring import record_check
 from app.services.removals import relisted_providers
 
 ADDRESS = "203.0.113.50"
-LISTS = ["zen.spamhaus.org", "bl.spamcop.net", "psbl.surriel.com"]
+ZEN, COP = "zen.spamhaus.org", "bl.spamcop.net"
+LISTS = [ZEN, COP, "psbl.surriel.com"]
 
 
 def _blacklist(*listed, failed=(), inconclusive=False, codes=("127.0.0.2",), severity="critical"):
@@ -274,6 +275,15 @@ def test_a_new_target_forgets_what_the_old_one_was(client, admin_headers, asset)
         assert db.get(Hostname, asset["id"]).seen_role is None
 
 
+def test_a_new_target_does_not_inherit_a_listing(client, admin_headers, asset):
+    _store(asset["id"], (0, {"blacklist": _blacklist(ZEN)}))
+    client.put(f"/hostname/{asset['id']}", json={**asset, "hostname": "203.0.113.51"}, headers=admin_headers)
+    _store(asset["id"], (0, {"blacklist": _blacklist(failed=[ZEN])}))
+    assert client.get(f"/hostname/{asset['id']}", headers=admin_headers).json()["is_blacklisted"] is False
+    _store(asset["id"], (0, {"blacklist": _blacklist(ZEN)}))
+    assert _events(client, admin_headers, asset) == ["blacklist.listed", "blacklist.listed"]
+
+
 # --- history and movers ----------------------------------------------------------------------
 
 def _history(client, headers, asset, **params):
@@ -299,6 +309,27 @@ def test_a_check_that_got_no_answer_is_a_gap_and_not_a_recovery(client, admin_he
     history = _history(client, admin_headers, asset)
     assert [point["score"] for point in history["points"]] == [32, None, 32]
     assert history["moves"] == []
+
+
+def test_the_listing_list_going_silent_is_a_gap_too(client, admin_headers, asset):
+    # The others answered, so the check was conclusive. It says nothing of ZEN.
+    listed, silent = {"blacklist": _blacklist(ZEN)}, {"blacklist": _blacklist(failed=[ZEN])}
+    _store(asset["id"], (9, listed), (2, silent), (1, silent))
+    for model in (1, 2):
+        history = _history(client, admin_headers, asset, model=model)
+        assert [point["score"] is None for point in history["points"]] == [False, True, True]
+        assert history["moves"] == []
+        # Also when the check that found it is just off the chart.
+        assert [point["score"] for point in _history(client, admin_headers, asset, model=model, limit=2)["points"]] == [None, None]
+    movers = client.get("/hostname/movers/", headers=admin_headers).json()
+    assert movers["up"] == [] and movers["down"] == []
+
+
+def test_an_asset_says_which_list_stopped_answering(client, admin_headers, asset):
+    _store(asset["id"], (1, {"blacklist": _blacklist(ZEN)}), (0, {"blacklist": _blacklist(failed=[ZEN])}))
+    health = client.get("/hostname/page/", headers=admin_headers).json()["items"][0]["health"]
+    assert health["status"] == "warning"
+    assert "No answer from Spamhaus ZEN, which had it listed" in [item["message"] for item in health["issues"]]
 
 
 def test_a_failed_certificate_check_is_not_reported_as_fixed(client, admin_headers, asset):
@@ -375,3 +406,54 @@ def test_alerts_are_not_repeated_after_an_inconclusive_check(client, admin_heade
         for result in (_blacklist("zen.spamhaus.org"), _blacklist(failed=LISTS, inconclusive=True), _blacklist("zen.spamhaus.org")):
             record_check(db, hostname, {"blacklist": result})
     assert thread.call_count == 1
+
+
+SILENT = _blacklist(failed=LISTS, inconclusive=True)
+PARTLY = _blacklist(ZEN, failed=LISTS[1:], inconclusive=True)
+
+
+@pytest.mark.parametrize("checks, logged", [
+    # First seen by a check too thin to report it: still news to the next one.
+    ([_blacklist(), PARTLY, _blacklist(ZEN)], ["listed"]),
+    ([_blacklist(), PARTLY, SILENT, _blacklist(ZEN)], ["listed"]),
+    ([_blacklist(COP), _blacklist(COP, ZEN, inconclusive=True), _blacklist(COP, ZEN)], ["listed", "listed"]),
+    # However long a list stays silent, its listing is neither cleared nor new.
+    ([_blacklist(ZEN), *[SILENT] * 12, _blacklist(ZEN)], ["listed"]),
+    ([_blacklist(ZEN), *[SILENT] * 12, _blacklist()], ["listed", "delisted"]),
+    ([_blacklist(ZEN), *[_blacklist(failed=[ZEN])] * 12, _blacklist()], ["listed", "delisted"]),
+    ([_blacklist(ZEN), *[_blacklist(failed=[ZEN])] * 12, _blacklist(ZEN)], ["listed"]),
+])
+def test_every_listing_is_logged_once_and_every_clearing(client, admin_headers, asset, checks, logged):
+    _store(asset["id"], *((0, {"blacklist": result}) for result in checks))
+    assert _events(client, admin_headers, asset) == [f"blacklist.{kind}" for kind in logged]
+
+
+@pytest.mark.parametrize("was_blacklisted, logged", [(False, ["blacklist.listed"]), (True, [])])
+def test_the_first_check_after_the_upgrade_goes_by_what_1_6_said(client, admin_headers, asset, was_blacklisted, logged):
+    # 1.6 called a listing over when its list went silent, and told the user so.
+    with SessionLocal() as db:
+        hostname = db.get(Hostname, asset["id"])
+        hostname.open_listings, hostname.is_blacklisted = None, was_blacklisted
+        db.add_all([CheckHistory(hostname_id=hostname.id, status="historical", result={"blacklist": _blacklist(ZEN)}),
+                    CheckHistory(hostname_id=hostname.id, result={"blacklist": SILENT if was_blacklisted else _blacklist(failed=[ZEN])})])
+        db.commit()
+    _store(asset["id"], (0, {"blacklist": _blacklist(ZEN)}))
+    assert _events(client, admin_headers, asset) == logged
+
+
+def test_a_list_no_longer_asked_lets_go_of_its_listing(client, admin_headers, asset):
+    _store(asset["id"], (0, {"blacklist": _blacklist(ZEN)}), (0, {"blacklist": _blacklist() | {"providers": LISTS[1:]}}))
+    assert client.get(f"/hostname/{asset['id']}", headers=admin_headers).json()["is_blacklisted"] is False
+    assert _events(client, admin_headers, asset) == ["blacklist.listed"]
+
+
+@pytest.mark.parametrize("result", [{"blacklist": SILENT}, {"blacklist": {"error": "DNS failure"}}, {"ssl": {"valid": True}}])
+def test_a_check_that_says_nothing_leaves_the_status_alone(client, admin_headers, asset, result):
+    # Upgraded while listed, with no stored check left to say where.
+    with SessionLocal() as db:
+        hostname = db.get(Hostname, asset["id"])
+        hostname.open_listings, hostname.is_blacklisted = None, True
+        db.commit()
+    _store(asset["id"], (0, result))
+    assert client.get(f"/hostname/{asset['id']}", headers=admin_headers).json()["is_blacklisted"] is True
+    assert _events(client, admin_headers, asset) == []

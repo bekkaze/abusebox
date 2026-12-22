@@ -613,7 +613,10 @@ def update_hostname(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Hostname already exists")
 
     if hostname.hostname != payload.hostname:
-        hostname.seen_role = None  # what the checks saw was about the old target
+        # What the checks saw was about the old target.
+        hostname.seen_role = None
+        hostname.open_listings = []
+        hostname.is_blacklisted = False
     hostname.hostname_type = payload.hostname_type
     hostname.hostname = payload.hostname
     hostname.description = payload.description

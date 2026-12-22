@@ -12,6 +12,7 @@ from typing import Any
 
 from app.core.timeutil import as_utc
 from app.schemas.hostname import MIN_CHECK_INTERVAL_MINUTES
+from app.services.dnsbl import describe_listing
 from app.services.risk import risk_score
 from app.services.risk2 import risk_score_2, score_changes
 from app.services.roles import role_of
@@ -185,12 +186,20 @@ def summarize(
         issues.append({"kind": kind, "severity": severity, "message": message})
 
     bl = blacklist_state(result)
+    held_names = ""
     if bl is not None:
         health["blacklist"] = {**bl, "listed_count": len(bl["listed"])}
         if bl["listed"]:
             issue("blacklist", "critical", f"Listed on {len(bl['listed'])} of {bl['total']} blacklists")
         elif bl["inconclusive"]:
             issue("blacklist", "warning", f"Blacklist result inconclusive ({bl['failed']} providers did not answer)")
+        # Only the asset itself knows these; an old check scored for its
+        # history has none (see risk_history.py).
+        held = set(getattr(hostname, "open_listings", None) or []) & (unanswered_lists(result) - set(bl["listed"]))
+        if held:
+            held_names = ", ".join(sorted(describe_listing(provider, [])["name"] for provider in held))
+            health["blacklist"]["held"] = sorted(held)
+            issue("blacklist", "warning", f"No answer from {held_names}, which had it listed")
     elif isinstance(parts.get("blacklist"), dict):
         issue("blacklist", "warning", f"Blacklist check failed: {parts['blacklist'].get('error')}")
 
@@ -279,6 +288,7 @@ def summarize(
             role=role,
             role_source=role_source,
             relisted=relisted,
+            unanswered=held_names,
         )
     health["risk"] = scores[2 if risk_model == 2 else 1]
     health["risk_model"] = 2 if risk_model == 2 else 1
