@@ -165,17 +165,16 @@ def risk_score_2(
     role: str,
     role_source: str = "none",
     relisted: frozenset[str] = frozenset(),
-    unanswered: str = "",
+    silent: str = "",
 ) -> dict[str, Any]:
     """Score 2 for one asset: *health* as score 1 reads it, plus the raw
-    listings, the mail-server result and the asset's role. *unanswered* names
-    lists that had the asset listed and did not answer this time."""
+    listings, the mail-server result and the asset's role. *silent* says
+    which lists had the asset listed and did not answer this time."""
     skipped: dict[str, str | None] = {}
     factors: dict[str, Factor] = {}
 
     factors["blacklist"], skipped["blacklist"] = _blacklist(detected, role, relisted)
-    if unanswered:
-        silent = f"no answer from {unanswered}, which had it listed"
+    if silent:
         skipped["blacklist"] = "; ".join(filter(None, (silent, skipped["blacklist"])))
     if role == "mail":
         factors["reachability"], skipped["reachability"] = _smtp_reachability(mail)

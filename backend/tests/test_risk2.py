@@ -325,11 +325,14 @@ def test_the_listing_list_going_silent_is_a_gap_too(client, admin_headers, asset
     assert movers["up"] == [] and movers["down"] == []
 
 
-def test_an_asset_says_which_list_stopped_answering(client, admin_headers, asset):
+@pytest.mark.parametrize("model", [1, 2])
+def test_an_asset_says_which_list_stopped_answering(client, admin_headers, asset, model):
+    client.put("/settings/risk/", json={"risk_model": model}, headers=admin_headers)
     _store(asset["id"], (1, {"blacklist": _blacklist(ZEN)}), (0, {"blacklist": _blacklist(failed=[ZEN])}))
     health = client.get("/hostname/page/", headers=admin_headers).json()["items"][0]["health"]
     assert health["status"] == "warning"
     assert "No answer from Spamhaus ZEN, which had it listed" in [item["message"] for item in health["issues"]]
+    assert health["risk"]["not_scored"] == [{"factor": "blacklist", "reason": "no answer from Spamhaus ZEN, which had it listed"}]
 
 
 def test_a_failed_certificate_check_is_not_reported_as_fixed(client, admin_headers, asset):

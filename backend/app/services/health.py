@@ -186,7 +186,7 @@ def summarize(
         issues.append({"kind": kind, "severity": severity, "message": message})
 
     bl = blacklist_state(result)
-    held_names = ""
+    silent = ""
     if bl is not None:
         health["blacklist"] = {**bl, "listed_count": len(bl["listed"])}
         if bl["listed"]:
@@ -198,8 +198,9 @@ def summarize(
         held = set(getattr(hostname, "open_listings", None) or []) & (unanswered_lists(result) - set(bl["listed"]))
         if held:
             held_names = ", ".join(sorted(describe_listing(provider, [])["name"] for provider in held))
+            silent = f"no answer from {held_names}, which had it listed"
             health["blacklist"]["held"] = sorted(held)
-            issue("blacklist", "warning", f"No answer from {held_names}, which had it listed")
+            issue("blacklist", "warning", silent[0].upper() + silent[1:])
     elif isinstance(parts.get("blacklist"), dict):
         issue("blacklist", "warning", f"Blacklist check failed: {parts['blacklist'].get('error')}")
 
@@ -277,6 +278,8 @@ def summarize(
     scores = {}
     if risk_model != 2 or compare_risk:
         scores[1] = risk_score(health)
+        if silent:
+            scores[1]["not_scored"] = [{"factor": "blacklist", "reason": silent}]
     if risk_model == 2 or compare_risk:
         blacklist = parts.get("blacklist")
         mail = parts.get("mail_server")
@@ -288,7 +291,7 @@ def summarize(
             role=role,
             role_source=role_source,
             relisted=relisted,
-            unanswered=held_names,
+            silent=silent,
         )
     health["risk"] = scores[2 if risk_model == 2 else 1]
     health["risk_model"] = 2 if risk_model == 2 else 1
