@@ -8,64 +8,50 @@ Upgrading is `docker compose pull && docker compose up -d` unless a release says
 
 ## [1.7.0] - 2026-12-22
 
-What your monitoring achieved, what moved each risk score, a preview of a score that knows a mail server from a website, and PostgreSQL and Kubernetes as options.
+What your monitoring achieved, what moved each risk score, and PostgreSQL and Kubernetes as options. Current scores do not change.
 
-Nothing about your current scores changes on upgrade. **If you run AbuseBox without Docker, see the Vite fix below.**
+**Running without Docker? Update now:** `git pull`, `yarn install` in `frontend/`, then restart. See Security below.
 
 ### Added
 
-- **Outcomes**, a new page: listings that appeared and cleared, how long they lasted, how long a removal took, and whether it still held 30 days later, by list and by cause, next to the period before. It says which dates the data covers. Times are only as fine as your check interval, and a listing that was already there when you added the asset is counted but not timed.
-- Outcomes export to CSV and JSON. The files hold totals only, with no hostname or address. AbuseBox sends them nowhere.
-- **Risk score over time** on each asset, with the cause of every move of 10 points or more. Past checks are scored again from their stored results, so the history is there from the first day. A check whose blacklists did not answer is a gap, not a recovery.
-- **Biggest movers** on the dashboard: whose score rose or fell most in the last 7 days, and why.
-- **Risk score 2, as a preview.** It scores each asset for what it is. A mail server is judged on port 25, its mail certificate, reverse DNS and STARTTLS instead of its website. A provider's range listing no longer counts against a web server. A listing that came back after removal counts for more. **Settings → Risk score** shows both scores side by side with the reason for each difference. Score 1 stays the default until 2.0. See [Risk score](docs/configuration.md#risk-score).
-- **Roles**: mail server, web server or domain, worked out from what the checks see, or set under **Edit** and on CIDR imports.
-- **PostgreSQL** as an option, with `docker-compose.postgres.yml` and a command that copies an existing SQLite database across. The copy never changes the SQLite file. The test suite runs on both databases. SQLite stays the default. See [PostgreSQL](docs/installation.md#postgresql).
-- **Helm chart** for Kubernetes, attached to each release. See [Kubernetes](docs/installation.md#kubernetes).
-- API: `/outcomes/`, `/outcomes/export/`, `/hostname/movers/`, `/hostname/risk-preview/`, `/hostname/{id}/risk-history/` and `/settings/risk/`, and `role` on an asset. No existing field or endpoint changed.
+- **Outcomes** page: listings that appeared and cleared, how long they lasted, and whether removals held, next to the period before. Exports to CSV and JSON, totals only.
+- **Risk score over time** on each asset, with what moved it, and **biggest movers** on the dashboard.
+- **Risk score 2 (preview)** judges a mail server on its mail setup, not its website. Compare both under **Settings → Risk score**. Score 1 stays the default until 2.0.
+- **PostgreSQL** as an option, with a command that copies your existing database. See [PostgreSQL](docs/installation.md#postgresql).
+- **Helm chart**, attached to each release. See [Kubernetes](docs/installation.md#kubernetes).
 
 ### Fixed
 
-- **A listing could be logged, and alerted, twice.** When a check got no answer from the blacklists, the next one that did reported the same listing as new. If the listing had cleared by then, the clearing was never logged at all. A listing now stays open until its own list answers that it is gone, however long that takes.
-- A list that did not answer no longer reads as a delisting while the other lists did. The asset stays listed, and says which list went silent.
-- A listing first seen in a check that was too incomplete to report could go without an alert. It is now announced by the next check that is complete.
-- Pointing an asset at another address no longer carries the old address's listing over.
-- Changing `.env` and running `docker compose up -d` could leave the UI answering 502, because only the backend was recreated and it had moved to another address. The frontend now restarts with it. `git pull` for this one, since it is in `docker-compose.yml`.
-- One row a bulk or CIDR import could not save no longer loses the rows before it.
-- A TLS warning on the SSL check could repeat OpenSSL's own error text. It now uses AbuseBox's wording, like every other failure.
-- cross-spawn 7.1.2 ([GHSA-w3gc-668g-rf8f](https://github.com/advisories/GHSA-w3gc-668g-rf8f), [GHSA-m6qr-m48x-3xhh](https://github.com/advisories/GHSA-m6qr-m48x-3xhh)). Used only when linting on a development machine, and never in the images.
-- **Manual installs: update now.** Vite 6.4.6 fixes a critical flaw that lets anyone who can reach the development server run code on it ([GHSA-p4f5-76q4-ffq7](https://github.com/advisories/GHSA-p4f5-76q4-ffq7)), and `yarn dev` listens on every network interface unless `VITE_DEV_HOST` says otherwise. Run `git pull`, then `yarn install` in `frontend/`, and restart it. The Docker images serve built files with nginx and are not affected.
-- React Router 7.18.8, for [GHSA-2rq8-3rm6-2w8f](https://github.com/advisories/GHSA-2rq8-3rm6-2w8f) and [GHSA-qhgm-jj2j-75wj](https://github.com/advisories/GHSA-qhgm-jj2j-75wj). Both are in its server mode, which AbuseBox does not use.
-- Base images: Node.js 22.23.5 for the build and nginx 1.30.8.
+- A listing could be alerted twice, or not at all, after a check that got no answer. It now stays open until its own list clears it.
+- Changing `.env` could leave the UI answering 502. Needs a `git pull`.
+- One bad row in a bulk import no longer loses the rows before it.
+
+### Security
+
+- Vite 6.4.6 ([GHSA-p4f5-76q4-ffq7](https://github.com/advisories/GHSA-p4f5-76q4-ffq7)), critical for installs running `yarn dev`. The Docker images are not affected.
+- React Router 7.18.8, cross-spawn 7.1.2 and nginx 1.30.8.
 
 ## [1.6.0] - 2026-11-18
 
-Why each listing happened, whether to ask for removal, and whether the removal held. Plus a check of the mail server itself, and IPv6 in every check.
+Why each listing happened, whether to ask for removal, and whether the removal held.
 
 ### Added
 
-- **Mail-server check.** Reverse DNS for the address, and whether it points back (forward-confirmed, which Gmail and Outlook.com require of senders). Then a handshake on port 25: the greeting, whether it matches the reverse DNS, STARTTLS, and the certificate it serves. It never sends `MAIL FROM` or `RCPT TO`. On by default for IP addresses added from now on. Existing assets, names and CIDR imports stay off unless you turn it on.
-- Findings are raised only for a host that answers on port 25, so a web server with no reverse DNS is not flagged. No reverse DNS, a greeting that does not match it, no STARTTLS and an expiring mail certificate are.
-- A timeout on port 25 is **No answer**, never down. Most cloud providers block outbound port 25, and from inside that looks the same as a dead server. The dashboard says when no host answers at all. See [Mail servers that show "no answer"](docs/troubleshooting.md#mail-servers-that-show-no-answer).
-- `MAIL_CHECK_HELO` sets the name the check gives in EHLO (default `abusebox.invalid`).
-- **Why it is listed.** Each listing says what the list lists for, in one of six situations: your configuration, a compromised host, mail that was sent, your provider's range, your mail server's behaviour, or the domain's reputation. Spamhaus is read per return code, since SBL, XBL, DROP and PBL each call for something different.
-- **Whether to ask for removal.** Every listing gets a verdict: ready, check the cause first, not ready (clean the host first, or fix what the list names), or not yours to request. For missing or generic reverse DNS, AbuseBox checks the fix itself. Where it cannot see the cause, it says so rather than guessing.
-- **Removal requests are followed.** A request is kept with the verdict it was made against, and every later check moves it on: waiting, cleared, held for 30 days, or relisted. Relisted means the cause was not fixed. Asking against a "not ready" verdict needs a reason, which is kept with it. The API does not require one, so existing scripts keep working.
-- **A drafted removal request** to paste into the list's form: what it lists for, when it was first seen, what AbuseBox can confirm now, and a gap for what you changed, which AbuseBox cannot know.
+- **Why it is listed**, read from each list's return codes, with a verdict on whether to ask for removal yet.
+- **Removal requests are followed**: waiting, cleared, held for 30 days, or relisted. AbuseBox drafts the request for you.
+- **Mail-server check**: reverse DNS, a port 25 handshake, STARTTLS and the certificate. It never sends mail. On for IP addresses you add from now on, off for existing assets.
+- No answer on port 25 is never reported as down, since most cloud providers block it. See [Mail servers that show "no answer"](docs/troubleshooting.md#mail-servers-that-show-no-answer).
 
 ### Fixed
 
-- **IPv6 assets work in every check, not only the blacklists.** Server status, the SSL check and AbuseIPDB looked up IPv4 only, so an IPv6 asset with server status on came back as "DNS resolution failed" and was scored as a down server. A name with an A record is still checked over IPv4, exactly as before.
-- Where AbuseBox itself has no IPv6 route, which is Docker's default, an IPv6-only host is reported as **not checked** rather than down, and is left out of the risk score. See [IPv6 assets that say "not checked"](docs/troubleshooting.md#ipv6-assets-that-say-not-checked).
-- The DNS check returns an address's **PTR record**, for IPv4 and IPv6. It used to ask for the PTR of a name like `8.8.8.8.`, which does not exist, and turned an IPv6 address into a bogus A record (`2001:…` was read as `2001`, then as `0.0.7.209`).
-- Server status refuses a URL whose host has a public A record and an internal AAAA record. Only the A record used to be checked.
-- SSL errors no longer print "IPv6" as "ipv6".
-- A reverse lookup that times out is reported as no answer, not as "no PTR record".
-- A listing marked "requested" went back to "open" at the next check. It now stays requested until the list clears it.
-- The "How to fix it" link on the resolver warning pointed at a README section that moved to `docs/`.
-- **STARTTLS failed on every mail server that offered it**, so the mail check could never report a certificate. Fixed, with a test that completes a real handshake.
-- dnspython 2.9.2 ([GHSA-vvf4-9x63-8xvv](https://github.com/advisories/GHSA-vvf4-9x63-8xvv)). The flaw is in parsing zone-file text, which AbuseBox never does, so it was not reachable, but image scanners report it.
-- The mail check gives up connecting after 5 seconds instead of 15. Where outbound port 25 is blocked, a cycle of 1,000 IP addresses took about an hour. The greeting and replies still get 15 seconds.
+- IPv6 assets work in every check. With no IPv6 route, an IPv6-only host is **not checked** rather than down.
+- The DNS check returns PTR records.
+- A listing marked "requested" stays that way until the list clears it.
+
+### Security
+
+- Server status refuses a host with a public A record and an internal AAAA record.
+- dnspython 2.9.2 ([GHSA-vvf4-9x63-8xvv](https://github.com/advisories/GHSA-vvf4-9x63-8xvv)). AbuseBox never reaches the flaw.
 
 ## [1.5.0] - 2026-11-10
 
