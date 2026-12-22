@@ -238,6 +238,19 @@ def test_only_an_admin_switches_the_score(client, admin_headers):
     assert client.put("/settings/risk/", json={"risk_model": 2}, headers=bob).status_code == 403
 
 
+def test_the_preview_lists_only_what_would_change(client, admin_headers, asset):
+    other = client.post("/hostname/", json={"hostname_type": "ipv4", "hostname": "203.0.113.60", "check_blacklist": False,
+                                            "check_mail_server": False}, headers=admin_headers).json()
+    _store(asset["id"], (0, {"mail_server": _mail(), "server_status": DOWN_WEB}))
+    _store(other["id"], (0, {"blacklist": _blacklist()}))
+    preview = client.get("/hostname/risk-preview/", headers=admin_headers).json()
+    assert (preview["risk_model"], preview["scored"], preview["changed"]) == (1, 2, 1)
+    assert preview["roles"] == {"mail": 1, "web": 0, "domain": 0, "unknown": 1}
+    [row] = preview["rows"]
+    assert (row["hostname"], row["role"], row["score_1"], row["score_2"]) == (ADDRESS, "mail", 20, 0)
+    assert row["changes"][0]["why"].startswith("not counted: the website")
+
+
 def test_an_asset_carries_both_scores(client, admin_headers, asset):
     _store(asset["id"], (0, {"mail_server": _mail("closed")}))
     health = client.get(f"/hostname/{asset['id']}", headers=admin_headers).json()["health"]

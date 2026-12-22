@@ -14,6 +14,7 @@ import {
 	HiOutlineDocumentText,
 	HiOutlineSignal,
 	HiOutlineBookOpen,
+	HiOutlineChartBar,
 } from 'react-icons/hi2'
 
 export const DASHBOARD_SIDEBAR_SECTIONS = [
@@ -37,6 +38,12 @@ export const DASHBOARD_SIDEBAR_SECTIONS = [
 				label: 'Activity',
 				path: '/dashboard/activity',
 				icon: <HiOutlineClock />
+			},
+			{
+				key: 'outcomes',
+				label: 'Outcomes',
+				path: '/dashboard/outcomes',
+				icon: <HiOutlineChartBar />
 			},
 		],
 	},

@@ -8,6 +8,7 @@ import { updateMe } from '../../services/users';
 import {
   getNotificationSettings, getSchedulerSettings, sendTestNotification, updateNotificationSettings, updateSchedulerSettings,
 } from '../../services/settings';
+import RiskPanel from '../../components/dashboard/settings/RiskPanel';
 import UsersPanel from '../../components/dashboard/settings/UsersPanel';
 import { SkeletonLine } from '../../components/shared/Skeleton';
 import { SeverityBadge, SeverityCode } from '../../components/shared/activity';
@@ -39,6 +40,7 @@ const TABS = [
   { key: 'scheduler', label: 'Scheduler' },
   { key: 'notifications', label: 'Notifications' },
   { key: 'retention', label: 'Data retention' },
+  { key: 'risk', label: 'Risk score' },
   { key: 'users', label: 'Users', adminOnly: true },
   { key: 'security', label: 'Password' },
 ];
@@ -624,6 +626,7 @@ export default function Settings() {
           {active === 'scheduler' && <SchedulerSettingsTab key="scheduler" isAdmin={isAdmin} view="scheduler" />}
           {active === 'notifications' && <NotificationsTab isAdmin={isAdmin} />}
           {active === 'retention' && <SchedulerSettingsTab key="retention" isAdmin={isAdmin} view="retention" />}
+          {active === 'risk' && <RiskPanel isAdmin={isAdmin} />}
           {active === 'security' && <SecurityTab me={me} />}
           {active === 'users' && isAdmin && <UsersPanel currentUserId={me?.id} />}
         </div>

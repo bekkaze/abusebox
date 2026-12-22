@@ -7,6 +7,7 @@ import {
   HiOutlineUserCircle,
 } from 'react-icons/hi2';
 import HistoryChart from '../../components/dashboard/home/HistoryChart';
+import RiskHistory from '../../components/dashboard/RiskHistory';
 import { RiskBreakdown } from '../../components/shared/RiskScore';
 import ResultTable from '../../components/blacklist/ResultTable';
 import { ResultVerdict } from '../../components/blacklist/ResultTableQuick';
@@ -59,7 +60,7 @@ const CHECK_BADGES = [
 const TEXT_FIELDS = new Set(['description', 'owner']);
 
 const EDITABLE_FIELDS = [
-  'hostname', 'hostname_type', 'description', 'owner', 'is_alert_enabled', 'is_monitor_enabled', 'check_interval_minutes',
+  'hostname', 'hostname_type', 'description', 'owner', 'role', 'is_alert_enabled', 'is_monitor_enabled', 'check_interval_minutes',
   ...CHECK_BADGES.map(([key]) => key),
 ];
 
@@ -249,11 +250,13 @@ export default function AssetDetail() {
         ...editForm,
         description: editForm.description || null,
         owner: editForm.owner || null,
+        role: editForm.role || null,
         status: asset.status,
       });
       toast.success('Asset updated');
       setEditOpen(false);
       fetchAsset({ quiet: true });
+      setHistoryKey((key) => key + 1); // the role decides how past checks are scored
     } catch (err) {
       toast.error(err.response?.data?.detail || 'Could not save changes.');
     } finally {
@@ -352,7 +355,12 @@ export default function AssetDetail() {
         {/* Why this asset ranks where it does in the list it came from. */}
         {asset.health?.risk && (
           <Section title="Risk score">
-            <RiskBreakdown risk={asset.health.risk} />
+            <div className="grid gap-x-10 gap-y-8 lg:grid-cols-2">
+              <div className="min-w-0">
+                <RiskBreakdown risk={asset.health.risk} model={asset.health.risk_model} compare={asset.health.risk_compare} />
+              </div>
+              <div className="min-w-0"><RiskHistory hostnameId={asset.id} refreshKey={historyKey} /></div>
+            </div>
           </Section>
         )}
 

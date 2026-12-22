@@ -137,8 +137,19 @@ const HostnameService = () => {
     return response.data;
   };
 
+  // The score at each stored check, oldest first, and what caused each big move.
+  const getRiskHistory = async (id, limit = 100) => (await axios.get(`/api/hostname/${id}/risk-history/?limit=${limit}`)).data;
+
+  const getMovers = async (days = 7) => (await axios.get(`/api/hostname/movers/?days=${days}`)).data;
+
+  // Every asset scored under both models; rows are the ones that differ.
+  const getRiskPreview = async (limit = 20) => (await axios.get(`/api/hostname/risk-preview/?limit=${limit}`)).data;
+
   return {
     bulkAction,
+    getMovers,
+    getRiskHistory,
+    getRiskPreview,
     getCheck,
     getHistory,
     getListings,

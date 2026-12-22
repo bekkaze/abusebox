@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Dialog, Transition } from "@headlessui/react";
-import { inputClass, primaryButtonClass, secondaryButtonClass, Spinner } from "../../shared/ui";
+import { inputClass, primaryButtonClass, secondaryButtonClass, selectClass, Spinner } from "../../shared/ui";
+import { ROLE_OPTIONS } from "../../shared/roles";
 import { CHECK_TOGGLES } from "./assetForm";
 
 // Dialog surface and form vocabulary: flat paper, hairline border, one soft shadow.
@@ -14,6 +15,7 @@ const initialForm = {
   cidr: "",
   description: "",
   owner: "",
+  role: "",
   is_alert_enabled: false,
   is_monitor_enabled: false,
   check_blacklist: true,
@@ -39,7 +41,7 @@ export default function CidrImportDialog({ isOpen, setIsOpen, onImport }) {
   const handleSubmit = async () => {
     setSubmitting(true);
     try {
-      await onImport(form);
+      await onImport({ ...form, role: form.role || null });
       setForm({ ...initialForm });
     } catch {
       // error handled by parent
@@ -123,6 +125,14 @@ export default function CidrImportDialog({ isOpen, setIsOpen, onImport }) {
                     placeholder="Applied to every imported IP"
                     className={inputClass}
                   />
+                </div>
+
+                <div>
+                  <label htmlFor="cidr-import-role" className={labelClass}>Role</label>
+                  <select id="cidr-import-role" name="role" value={form.role} onChange={handleChange} className={selectClass} aria-describedby="cidr-import-role-help">
+                    {ROLE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                  </select>
+                  <p id="cidr-import-role-help" className="mt-1 text-xs text-ink-2">What these addresses are for. Risk score 2 reads this.</p>
                 </div>
 
                 <div>

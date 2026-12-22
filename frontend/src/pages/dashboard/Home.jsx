@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { toast } from "react-toastify";
 import { HiOutlinePlay, HiOutlineServerStack } from "react-icons/hi2";
 import HistoryChart from "../../components/dashboard/home/HistoryChart";
+import Movers from "../../components/dashboard/home/Movers";
 import { SkeletonLine } from "../../components/shared/Skeleton";
 import AutoRefresh from "../../components/shared/AutoRefresh";
 import ResolverWarning from "../../components/shared/ResolverWarning";
@@ -118,20 +119,23 @@ export default function Home() {
   const [assets, setAssets] = useState([]);
   const [events, setEvents] = useState([]);
   const [scheduler, setScheduler] = useState(null);
+  const [movers, setMovers] = useState(null);
   const [runningCycle, setRunningCycle] = useState(false);
 
   const load = useCallback(async ({ quiet = false } = {}) => {
     if (quiet) setRefreshing(true);
     try {
       setError("");
-      const [list, feed, status] = await Promise.all([
+      const [list, feed, status, moved] = await Promise.all([
         HostnameService().listHostname(false),
         listEvents({ limit: 8 }).catch(() => []),
         getSchedulerStatus().catch(() => null),
+        HostnameService().getMovers().catch(() => null),
       ]);
       setAssets(list);
       setEvents(feed);
       setScheduler(status);
+      setMovers(moved);
     } catch {
       setError("Could not load dashboard data. Check your connection and try again.");
     } finally {
@@ -240,6 +244,8 @@ export default function Home() {
         <Section className="min-w-0" title="Scheduler">
           <Scheduler status={scheduler} isAdmin={Boolean(me?.is_superuser)} onRun={runNow} running={runningCycle} />
         </Section>
+
+        <Movers movers={movers} className="min-w-0 lg:col-span-2" />
 
         <Section
           className="min-w-0"

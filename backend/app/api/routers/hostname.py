@@ -481,6 +481,37 @@ def get_movers(
     return biggest_movers(db, user.id, model=get_app_settings(db).risk_model, days=days, limit=limit)
 
 
+@router.get("/risk-preview/")
+def get_risk_preview(
+    limit: int = Query(20, ge=1, le=200, description="Assets whose score differs, largest difference first."),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Every asset scored both ways, to read before choosing a model in Settings."""
+    hostnames = db.query(Hostname).filter(Hostname.user_id == user.id).all()
+    ids = [hostname.id for hostname in hostnames]
+    latest, requests = _latest_checks(db, ids), requests_by_asset(db, ids)
+    options = {**_health_options(db), "compare_risk": True}
+    roles, rows, scored = {"mail": 0, "web": 0, "domain": 0, "unknown": 0}, [], 0
+    for hostname in hostnames:
+        check = latest.get(hostname.id)
+        if check is None:
+            continue
+        scored += 1
+        relisted = relisted_providers(requests.get(hostname.id, []))
+        compare = summarize(hostname, check.result, **options, relisted=relisted)["risk_compare"]
+        first, second = compare["1"], compare["2"]
+        roles[second["role"]] += 1
+        if first["score"] != second["score"]:
+            rows.append({
+                "hostname_id": hostname.id, "hostname": hostname.hostname, "role": second["role"],
+                "role_source": second["role_source"], "score_1": first["score"], "score_2": second["score"],
+                "changes": compare["changes"],
+            })
+    rows.sort(key=lambda row: (-abs(row["score_2"] - row["score_1"]), row["hostname"]))
+    return {"risk_model": options["risk_model"], "scored": scored, "changed": len(rows), "roles": roles, "rows": rows[:limit]}
+
+
 @router.get("/{pk}", response_model=HostnameListItem)
 def get_hostname(pk: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     hostname = db.query(Hostname).filter(Hostname.id == pk, Hostname.user_id == user.id).first()
