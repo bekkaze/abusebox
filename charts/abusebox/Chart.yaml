@@ -1,0 +1,13 @@
+apiVersion: v2
+name: abusebox
+description: Self-hosted blacklist and domain reputation monitoring for mail servers and domains.
+type: application
+# The chart ships with the app and carries its version, so there is one number
+# to know. tests/test_version.py keeps them in step.
+version: 1.7.0
+appVersion: "1.7.0"
+home: https://github.com/bekkaze/abusebox
+icon: https://raw.githubusercontent.com/bekkaze/abusebox/main/frontend/public/favicon.svg
+sources:
+  - https://github.com/bekkaze/abusebox
+keywords: [dnsbl, blacklist, mail, monitoring, dmarc]

@@ -6,8 +6,29 @@ Upgrading is `docker compose pull && docker compose up -d` unless a release says
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-22
+
+What your monitoring achieved, what moved each risk score, a preview of a score that knows a mail server from a website, and PostgreSQL and Kubernetes as options.
+
+Nothing about your current scores changes on upgrade.
+
+### Added
+
+- **Outcomes**, a new page: listings that appeared and cleared, how long they lasted, how long a removal took, and whether it held for 30 days, by list and by cause, next to the period before. It says which dates the data covers. Times are only as fine as your check interval, and a listing that was already there when you added the asset is counted but not timed.
+- Outcomes export to CSV and JSON. The files hold totals only, with no hostname or address. AbuseBox sends them nowhere.
+- **Risk score over time** on each asset, with the cause of every move of 10 points or more. Past checks are scored again from their stored results, so the history is there from the first day. A check whose blacklists did not answer is a gap, not a recovery.
+- **Biggest movers** on the dashboard: whose score rose or fell most in the last 7 days, and why.
+- **Risk score 2, as a preview.** It scores each asset for what it is. A mail server is judged on port 25, its mail certificate, reverse DNS and STARTTLS instead of its website. A provider's range listing no longer counts against a web server. A listing that came back after removal counts for more. **Settings → Risk score** shows both scores side by side with the reason for each difference. Score 1 stays the default until 2.0. See [Risk score](docs/configuration.md#risk-score).
+- **Roles**: mail server, web server or domain, worked out from what the checks see, or set under **Edit** and on CIDR imports.
+- **PostgreSQL** as an option, with `docker-compose.postgres.yml` and a command that copies an existing SQLite database across. The copy never changes the SQLite file. The test suite runs on both databases. SQLite stays the default. See [PostgreSQL](docs/installation.md#postgresql).
+- **Helm chart** for Kubernetes, attached to each release. See [Kubernetes](docs/installation.md#kubernetes).
+- API: `/outcomes/`, `/outcomes/export/`, `/hostname/movers/`, `/hostname/risk-preview/`, `/hostname/{id}/risk-history/` and `/settings/risk/`, and `role` on an asset. No existing field or endpoint changed.
+
 ### Fixed
 
+- **A listing could be logged, and alerted, twice.** When a check got no answer from the blacklists, the next one that did reported the same listing as new. If the listing had cleared by then, the clearing was never logged at all. AbuseBox now goes by each list's last answer.
+- A list that did not answer no longer reads as a delisting while the other lists did.
+- One row a bulk or CIDR import could not save no longer loses the rows before it.
 - A TLS warning on the SSL check could repeat OpenSSL's own error text. It now uses AbuseBox's wording, like every other failure.
 - cross-spawn 7.1.2 ([GHSA-w3gc-668g-rf8f](https://github.com/advisories/GHSA-w3gc-668g-rf8f), [GHSA-m6qr-m48x-3xhh](https://github.com/advisories/GHSA-m6qr-m48x-3xhh)). Used only when linting on a development machine, and never in the images.
 - Base images: Node.js 22.23.5 for the build and nginx 1.30.8.

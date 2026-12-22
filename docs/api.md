@@ -22,12 +22,18 @@ POST /hostname/{id}/recheck/
 POST /hostname/bulk-action/             # {"ids": [1, 2], "action": "recheck"}
 GET  /hostname/list/?include_result=false
 GET  /hostname/page/?page=1&page_size=25&sort=urgency&filter=attention&search=mail
+GET  /hostname/movers/?days=7               # largest risk score changes, up and down, with the cause
+GET  /hostname/risk-preview/                # assets that score differently under score 2, and why
+GET  /hostname/{id}/risk-history/?limit=100&model=2   # the score at each check, and what moved it
 GET  /hostname/{id}/checks/{check_id}
 GET  /hostname/{id}/events/
 GET  /hostname/{id}/listings/               # why each listing happened, the removal verdict, request history
 POST /blacklist/delist/                     # {"provider": ..., "delist_required_data": {"id": <check id>}, "override_reason": null}
 GET  /events/?severity=critical
+GET  /outcomes/?days=90                     # or ?start=2026-10-01&end=2026-12-31
+GET  /outcomes/export/?days=90&format=csv   # or json; totals only, no hostnames or addresses
 GET  /settings/scheduler/status/
+PUT  /settings/risk/                     # admin only: {"risk_model": 1} or 2
 POST /settings/scheduler/run/            # admin only: check due assets now
 PUT  /settings/notifications/            # admin only
 POST /settings/notifications/test/       # admin only

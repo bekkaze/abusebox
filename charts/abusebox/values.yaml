@@ -1,0 +1,82 @@
+# Images default to the chart's own version.
+image:
+  backend:
+    repository: ghcr.io/bekkaze/abusebox-backend
+    tag: ""
+  frontend:
+    repository: ghcr.io/bekkaze/abusebox-frontend
+    tag: ""
+  resolver:
+    repository: klutchell/unbound
+    # Pinned by digest, the same one docker-compose.yml uses.
+    tag: 1.26.2@sha256:50cbeb32b5838a829a7226b19cb151f9535bd7f9f3190f950780f452fe807478
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# SQLite in the data volume unless a PostgreSQL URL is given here.
+database:
+  # postgresql://user:password@host:5432/abusebox
+  url: ""
+  # Or keep the URL in a Secret of your own.
+  existingSecret: ""
+  existingSecretKey: DATABASE_URL
+
+# Holds the SQLite database, the session secret and the first admin password.
+# Needed with PostgreSQL too, for the last two.
+persistence:
+  size: 2Gi
+  # "" uses the cluster's default class.
+  storageClass: ""
+  # Use a claim you made yourself instead.
+  existingClaim: ""
+  # Leaves the volume behind on `helm uninstall`, so a mistake is not a loss.
+  keep: true
+
+admin:
+  username: admin
+  email: admin@abusebox.local
+  # Empty: the first start generates a password into the data volume.
+  # Read once, on the first start only.
+  password: ""
+
+# Any setting from docs/configuration.md, as plain environment variables.
+env: {}
+  # SMTP_HOST: smtp.example.com
+  # MAILCHECK_HELO: monitor.example.com
+
+# Secrets or ConfigMaps to read as environment variables, for the settings
+# that are not for a values file: SMTP_PASSWORD, ABUSEIPDB_API_KEY and so on.
+envFrom: []
+  # - secretRef:
+  #     name: abusebox-secrets
+
+# A recursive resolver beside the backend, for blacklist lookups. Spamhaus and
+# others refuse the public resolvers most clusters forward to.
+resolver:
+  enabled: true
+  # With enabled: false, the resolvers to use instead, comma separated.
+  # Empty uses the cluster's DNS.
+  nameservers: ""
+  resources: {}
+
+service:
+  type: ClusterIP
+  port: 80
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  host: abusebox.example.com
+  tls: []
+  # - secretName: abusebox-tls
+  #   hosts: [abusebox.example.com]
+
+backend:
+  resources: {}
+frontend:
+  resources: {}
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

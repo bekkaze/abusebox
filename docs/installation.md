@@ -21,6 +21,50 @@ Open `http://localhost:3000` and you're ready to go.
 
 Running the backend and frontend directly, without Docker, is in the [README](../README.md#manual-setup).
 
+## PostgreSQL
+
+SQLite is the default and suits most installs. Choose PostgreSQL if you already run and back it up, or want the data on another machine. It does not make a second backend possible: [one runs at a time](architecture.md#one-backend-one-scheduler).
+
+**New install.** Put these in `.env`, then `docker compose up -d` as usual:
+
+```env
+COMPOSE_FILE=docker-compose.yml:docker-compose.postgres.yml
+POSTGRES_PASSWORD=<letters and digits>
+```
+
+To use a server of your own instead, set `DATABASE_URL=postgresql://user:password@host:5432/abusebox` on the backend. Keep the data volume either way: the session secret and the first admin password live there.
+
+**Moving an existing install.** Upgrade first, on SQLite, so the database is on the current schema. Then:
+
+```bash
+docker compose stop backend              # nothing may write during the copy
+# add the two lines above to .env, then:
+docker compose run --rm backend python -m app.db.copy --from /app/data/app.db
+docker compose up -d
+```
+
+The copy reads the SQLite file and never changes it, refuses a PostgreSQL database that already has rows, and checks the row counts before it commits. To go back, take the two lines out of `.env` and run `docker compose up -d`. Changes made since the copy stay in PostgreSQL.
+
+## Kubernetes
+
+The Helm chart is attached to each [release](https://github.com/bekkaze/abusebox/releases), and is in `charts/abusebox`:
+
+```bash
+helm install abusebox https://github.com/bekkaze/abusebox/releases/download/v1.7.0/abusebox-1.7.0.tgz \
+  --namespace abusebox --create-namespace
+```
+
+It prints how to open AbuseBox and read the first admin password. What you may want to set, all in [`values.yaml`](../charts/abusebox/values.yaml):
+
+| Value | For |
+|---|---|
+| `ingress.enabled`, `ingress.host`, `ingress.tls` | Reaching it from outside the cluster |
+| `database.url` or `database.existingSecret` | PostgreSQL instead of SQLite in the volume |
+| `env`, `envFrom` | Any setting in [Configuration](configuration.md). Keep passwords in a Secret and name it in `envFrom` |
+| `resolver.enabled` | The bundled DNS resolver, on by default. It needs outbound port 53. If your network blocks that, turn it off and point `resolver.nameservers` at a recursive resolver you run |
+
+The backend is one replica and is replaced, not rolled, on an upgrade, so expect a short gap. `helm uninstall` leaves the data volume in place.
+
 ## Unraid
 
 Templates for Unraid's Community Applications live in [`templates/unraid/`](../templates/unraid/). AbuseBox runs as two containers, so install both:
@@ -58,6 +102,8 @@ docker compose pull && docker compose up -d
 ```
 
 The database is migrated automatically on start, and your data is kept. (Built from source? `git pull && docker compose up -d --build`.)
+
+**1.7.0** needs nothing else. `git pull` as well if you want `docker-compose.postgres.yml`.
 
 Most releases need nothing else. The few that do are below, and the [changelog](../CHANGELOG.md) has the full detail for every version.
 

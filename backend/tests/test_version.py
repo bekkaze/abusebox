@@ -1,7 +1,7 @@
-"""The version is stated in three files that cannot import each other.
+"""The version is stated in four files that cannot import each other.
 
 1.3.6 shipped with `pyproject.toml` still reading 1.3.5, because bumping a
-release means editing three files by hand and one was missed. This asserts
+release means editing several files by hand and one was missed. This asserts
 they agree, so the next miss fails CI instead of reaching a release.
 """
 
@@ -27,3 +27,12 @@ def test_frontend_package_json_matches_package_version():
     if not package_json.exists():  # backend published on its own
         return
     assert json.loads(package_json.read_text(encoding="utf-8"))["version"] == __version__
+
+
+def test_helm_chart_matches_package_version():
+    chart = _REPO / "charts" / "abusebox" / "Chart.yaml"
+    if not chart.exists():
+        return
+    text = chart.read_text(encoding="utf-8")
+    assert re.search(r"^version: (\S+)$", text, re.MULTILINE).group(1) == __version__
+    assert re.search(r'^appVersion: "([^"]+)"$', text, re.MULTILINE).group(1) == __version__
