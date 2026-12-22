@@ -10,7 +10,7 @@ Upgrading is `docker compose pull && docker compose up -d` unless a release says
 
 What your monitoring achieved, what moved each risk score, a preview of a score that knows a mail server from a website, and PostgreSQL and Kubernetes as options.
 
-Nothing about your current scores changes on upgrade.
+Nothing about your current scores changes on upgrade. **If you run AbuseBox without Docker, see the Vite fix below.**
 
 ### Added
 
@@ -32,8 +32,8 @@ Nothing about your current scores changes on upgrade.
 - One row a bulk or CIDR import could not save no longer loses the rows before it.
 - A TLS warning on the SSL check could repeat OpenSSL's own error text. It now uses AbuseBox's wording, like every other failure.
 - cross-spawn 7.1.2 ([GHSA-w3gc-668g-rf8f](https://github.com/advisories/GHSA-w3gc-668g-rf8f), [GHSA-m6qr-m48x-3xhh](https://github.com/advisories/GHSA-m6qr-m48x-3xhh)). Used only when linting on a development machine, and never in the images.
-- Vite 6.4.6 ([GHSA-p4f5-76q4-ffq7](https://github.com/advisories/GHSA-p4f5-76q4-ffq7), critical). It is in the development server, which the Docker images do not contain. **If you run a manual install with `yarn dev`, update now**: `git pull`, then `yarn install`, and restart it.
-- React Router 7.18.5 ([GHSA-2rq8-3rm6-2w8f](https://github.com/advisories/GHSA-2rq8-3rm6-2w8f), [GHSA-qhgm-jj2j-75wj](https://github.com/advisories/GHSA-qhgm-jj2j-75wj)). Both are in server-side rendering, which AbuseBox does not use.
+- **Manual installs: update now.** Vite 6.4.6 fixes a critical flaw that lets anyone who can reach the development server run code on it ([GHSA-p4f5-76q4-ffq7](https://github.com/advisories/GHSA-p4f5-76q4-ffq7)), and `yarn dev` listens on every network interface unless `VITE_DEV_HOST` says otherwise. Run `git pull`, then `yarn install` in `frontend/`, and restart it. The Docker images serve built files with nginx and are not affected.
+- React Router 7.18.8, for [GHSA-2rq8-3rm6-2w8f](https://github.com/advisories/GHSA-2rq8-3rm6-2w8f) and [GHSA-qhgm-jj2j-75wj](https://github.com/advisories/GHSA-qhgm-jj2j-75wj). Both are in its server mode, which AbuseBox does not use.
 - Base images: Node.js 22.23.5 for the build and nginx 1.30.8.
 
 ## [1.6.0] - 2026-11-18
