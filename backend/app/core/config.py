@@ -39,12 +39,15 @@ def parse_int(name: str, default: int) -> int:
 
 def _default_secret_key_file(database_url: str) -> str:
     """Keep the generated secret next to the SQLite database (inside the Docker
-    volume), falling back to the working directory for other databases."""
+    volume). Any other database has no file to sit beside, so it goes in the
+    data directory when there is one, which is where the volume is mounted."""
     prefix = "sqlite:///"
     if database_url.startswith(prefix):
         db_path = database_url[len(prefix):]
         if db_path and db_path != ":memory:":
             return os.path.join(os.path.dirname(os.path.abspath(db_path)), ".secret_key")
+    elif not os.path.exists(".secret_key") and os.path.isdir("data"):
+        return os.path.abspath(os.path.join("data", ".secret_key"))
     return os.path.abspath(".secret_key")
 
 

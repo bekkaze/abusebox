@@ -24,3 +24,6 @@ class AppSettings(Base):
 
     # Overrides WEBHOOK_URL from the environment when set.
     webhook_url: Mapped[str | None] = mapped_column(String(500), nullable=True, default=None)
+
+    # Which risk score ranks the assets. 2 is a preview until AbuseBox 2.0.
+    risk_model: Mapped[int] = mapped_column(Integer, default=1, server_default="1", nullable=False)

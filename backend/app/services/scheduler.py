@@ -69,7 +69,7 @@ def due_hostnames(db, global_interval: int) -> list[Hostname]:
     1.4.0 removed from the asset list, one layer down.
     """
     queued = queued_recheck_ids()
-    # Stored timestamps are naive UTC (SQLite), so compare against naive UTC.
+    # Stored timestamps are naive UTC, so compare against naive UTC.
     floor_minutes = min(global_interval, MIN_CHECK_INTERVAL_MINUTES)
     cutoff = (datetime.now(UTC) - timedelta(minutes=floor_minutes)).replace(tzinfo=None)
     query = db.query(Hostname).filter(

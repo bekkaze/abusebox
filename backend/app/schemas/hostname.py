@@ -68,6 +68,8 @@ def _valid_target(value: str) -> str:
 
 Target = Annotated[str, Field(min_length=1, max_length=255), AfterValidator(_valid_target)]
 IntervalMinutes = Annotated[int, Field(ge=MIN_CHECK_INTERVAL_MINUTES, le=MAX_CHECK_INTERVAL_MINUTES)]
+# What the asset is for; None leaves it to what the checks see.
+Role = Literal["mail", "web", "domain"]
 # Free text in older releases; letters, digits and dashes only from 1.3.2.
 _KEYWORD = r"^[a-z0-9_-]{1,20}$"
 
@@ -89,6 +91,7 @@ class HostnameCreateRequest(BaseModel):
     hostname: Target
     description: str | None = Field(default=None, max_length=255)
     owner: str | None = Field(default=None, max_length=100)
+    role: Role | None = None
     is_alert_enabled: bool = False
     is_monitor_enabled: bool = False
 
@@ -109,6 +112,9 @@ class HostnameUpdateRequest(BaseModel):
     hostname: Target
     description: str | None = Field(default=None, max_length=255)
     owner: str | None = Field(default=None, max_length=100)
+    # Left as it is when not sent, so a script written before 1.7 does not
+    # clear a role someone chose.
+    role: Role | None = None
     is_alert_enabled: bool
     is_monitor_enabled: bool
     status: str = Field(pattern=_KEYWORD)
@@ -133,6 +139,7 @@ class HostnameResponse(BaseModel):
     hostname: str
     description: str | None
     owner: str | None = None
+    role: str | None = None
     is_alert_enabled: bool
     is_monitor_enabled: bool
     status: str
@@ -185,6 +192,7 @@ class CidrImportRequest(BaseModel):
     cidr: str = Field(min_length=1, max_length=50, description="CIDR notation e.g. 192.168.1.0/24")
     description: str | None = Field(default=None, max_length=255)
     owner: str | None = Field(default=None, max_length=100)
+    role: Role | None = None
     is_alert_enabled: bool = False
     is_monitor_enabled: bool = False
     check_blacklist: bool = True

@@ -306,3 +306,32 @@ def listing_report(db: Session, hostname: Hostname, now: datetime | None = None)
         "listings": listings,
         "requests": [serialize(request, now) for request in requests],
     }
+
+
+# --- what came back after removal ---------------------------------------------------------
+
+def relisted_providers(requests: list[RemovalRequest], at: datetime | None = None) -> frozenset[str]:
+    """Lists that listed the asset again after a removal, as known at *at*.
+
+    A later removal that worked settles it, so a list that came back once and
+    then stayed clear is not held against the asset for good. A new request
+    still waiting settles nothing.
+    """
+    def happened(when: datetime | None) -> bool:
+        return when is not None and (at is None or as_utc(when) <= as_utc(at))
+
+    returned: dict[str, bool] = {}
+    for request in sorted(requests, key=lambda item: as_utc(item.requested_at)):
+        if happened(request.relisted_at):
+            returned[request.provider] = True
+        elif happened(request.cleared_at):
+            returned[request.provider] = False
+    return frozenset(provider for provider, back in returned.items() if back)
+
+
+def requests_by_asset(db: Session, hostname_ids: list[int]) -> dict[int, list[RemovalRequest]]:
+    grouped: dict[int, list[RemovalRequest]] = {}
+    if hostname_ids:
+        for request in db.query(RemovalRequest).filter(RemovalRequest.hostname_id.in_(hostname_ids)).all():
+            grouped.setdefault(request.hostname_id, []).append(request)
+    return grouped

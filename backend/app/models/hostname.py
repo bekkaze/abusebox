@@ -1,9 +1,10 @@
 from datetime import UTC, datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String
+from sqlalchemy import Boolean, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.session import Base
+from app.db.types import UTCNaive
 
 
 class Hostname(Base):
@@ -18,6 +19,11 @@ class Hostname(Base):
     # label rather than a user relation, because assets are private to the
     # account that added them (see migration 0004).
     owner: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    # What the asset is for, which decides what risk score 2 counts: mail, web
+    # or domain. `role` is someone's choice; `seen_role` is what the checks last
+    # showed, used while `role` is empty (see services/roles.py).
+    role: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    seen_role: Mapped[str | None] = mapped_column(String(10), nullable=True)
     is_alert_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     is_monitor_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     status: Mapped[str] = mapped_column(String(20), default="active", nullable=False)
@@ -35,9 +41,9 @@ class Hostname(Base):
     # existed before the upgrade; on by default for an address added after.
     check_mail_server: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     check_interval_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
-    last_checked: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
-    created: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC), nullable=False)
-    updated: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC), nullable=False)
+    last_checked: Mapped[datetime | None] = mapped_column(UTCNaive, nullable=True, default=None)
+    created: Mapped[datetime] = mapped_column(UTCNaive, default=lambda: datetime.now(UTC), nullable=False)
+    updated: Mapped[datetime] = mapped_column(UTCNaive, default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC), nullable=False)
 
     user = relationship("User", back_populates="hostnames")
     checks = relationship("CheckHistory", back_populates="hostname_ref", cascade="all, delete-orphan")

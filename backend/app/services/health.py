@@ -13,6 +13,8 @@ from typing import Any
 from app.core.timeutil import as_utc
 from app.schemas.hostname import MIN_CHECK_INTERVAL_MINUTES
 from app.services.risk import risk_score
+from app.services.risk2 import risk_score_2, score_changes
+from app.services.roles import role_of
 
 SEVERITY_ORDER = {"critical": 0, "warning": 1, "info": 2}
 
@@ -54,6 +56,12 @@ def blacklist_state(result: dict | None) -> dict | None:
         "failed": len(bl.get("failed_providers", [])),
         "inconclusive": bool(bl.get("is_inconclusive")),
     }
+
+
+def unanswered_lists(result: dict | None) -> set[str]:
+    """Lists this check asked and got no usable answer from."""
+    bl = split_result(result).get("blacklist")
+    return set(bl.get("failed_providers") or []) if isinstance(bl, dict) else set()
 
 
 def ssl_state(result: dict | None) -> dict | None:
@@ -158,8 +166,16 @@ def summarize(
     global_interval_minutes: int | None = None,
     scheduler_enabled: bool = True,
     now: datetime | None = None,
+    risk_model: int = 1,
+    relisted: frozenset[str] = frozenset(),
+    compare_risk: bool = False,
 ) -> dict[str, Any]:
-    """Compact health for one asset: per-check status plus a list of issues."""
+    """Compact health for one asset: per-check status plus a list of issues.
+
+    *risk_model* picks the score in ``risk``; *relisted* is the lists that
+    listed the asset again after a removal request, which only score 2 reads.
+    *compare_risk* adds both scores and why they differ.
+    """
     now = now or datetime.now(UTC)
     parts = split_result(result)
     issues: list[dict[str, str]] = []
@@ -248,5 +264,24 @@ def summarize(
     health["status"] = issues[0]["severity"] if issues else "ok"
     # Derived from the findings above, so it cannot drift from them. See risk.py
     # for the weights, and for what the number is not.
-    health["risk"] = risk_score(health)
+    # Score 1 unless Settings says otherwise: 2 is a preview (see risk2.py).
+    scores = {}
+    if risk_model != 2 or compare_risk:
+        scores[1] = risk_score(health)
+    if risk_model == 2 or compare_risk:
+        blacklist = parts.get("blacklist")
+        mail = parts.get("mail_server")
+        role, role_source = role_of(hostname, parts)
+        scores[2] = risk_score_2(
+            health,
+            detected=[d for d in blacklist.get("detected_on") or [] if d.get("provider")] if bl is not None else [],
+            mail=mail if isinstance(mail, dict) and not mail.get("error") else None,
+            role=role,
+            role_source=role_source,
+            relisted=relisted,
+        )
+    health["risk"] = scores[2 if risk_model == 2 else 1]
+    health["risk_model"] = 2 if risk_model == 2 else 1
+    if compare_risk:
+        health["risk_compare"] = {"1": scores[1], "2": scores[2], "changes": score_changes(scores[1], scores[2])}
     return health

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.services.health import blacklist_state, domain_expiry_days, server_state, ssl_state
+from app.services.health import blacklist_state, domain_expiry_days, server_state, ssl_state, unanswered_lists
 
 # Event types and whether an alert can be sent for them.
 EVENT_TYPES = {
@@ -41,11 +41,17 @@ def detect_events(
     is_blacklisted: bool,
     ssl_warning_days: int = 14,
     domain_warning_days: int = 30,
+    listed_before: set[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Events for the change from *previous* to *current* (both raw check results).
 
     With no previous result (first check), only problems are reported, so a new
     asset that is already listed or down still shows up in the activity log.
+
+    *listed_before* is where the asset was last known to be listed, list by
+    list (monitoring.known_listings). *previous* alone cannot say that: when it
+    was inconclusive, or one list did not answer it, a listing looks new again
+    at the next check.
     """
     events: list[dict[str, Any]] = []
     first_check = previous is None
@@ -56,6 +62,10 @@ def detect_events(
     if new_bl is not None and not new_bl["inconclusive"]:
         new_set = set(new_bl["listed"])
         old_set = set(old_bl["listed"]) if old_bl else set()
+        if listed_before is not None:
+            old_set = set(listed_before)
+            # A list that did not answer this time has not delisted anything.
+            new_set |= old_set & unanswered_lists(current)
         if old_bl is not None:
             # A list AbuseBox no longer checks (e.g. removed in an upgrade)
             # hasn't delisted the asset; ignore it on both sides.

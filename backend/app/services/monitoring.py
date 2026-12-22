@@ -19,9 +19,10 @@ from app.models import AssetEvent, CheckHistory, Hostname, User
 from app.services.app_settings import effective_webhook_url, get_app_settings
 from app.services.check_runner import get_toggles_from_hostname, run_enabled_checks
 from app.services.events import detect_events
-from app.services.health import blacklist_state
+from app.services.health import blacklist_state, split_result, unanswered_lists
 from app.services.notifications import notify_events
 from app.services.removals import track_requests
+from app.services.roles import remember_role
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +36,37 @@ def latest_check(db: Session, hostname_id: int) -> CheckHistory | None:
     )
 
 
+# How far back a list's last answer is looked for. Past this a list that never
+# answers stops holding a listing open: about two days at the default interval.
+_ANSWER_SCAN = 8
+
+
+def known_listings(db: Session, hostname_id: int) -> set[str] | None:
+    """Lists the asset is on, by the last answer each one gave.
+
+    None when no recent check has a blacklist result to go by.
+    """
+    rows = (
+        db.query(CheckHistory.result)
+        .filter(CheckHistory.hostname_id == hostname_id)
+        .order_by(CheckHistory.id.desc())
+        .limit(_ANSWER_SCAN)
+        .all()
+    )
+    answers: dict[str, bool] = {}
+    for (result,) in rows:
+        state = blacklist_state(result)
+        if state is None:
+            continue
+        listed, unanswered = set(state["listed"]), unanswered_lists(result)
+        for provider in state["providers"]:
+            if provider not in unanswered or provider in listed:
+                answers.setdefault(provider, provider in listed)
+    if not answers:
+        return None
+    return {provider for provider, listed in answers.items() if listed}
+
+
 def record_check(db: Session, hostname: Hostname, result: dict[str, Any], *, notify: bool = True) -> list[AssetEvent]:
     """Persist *result* as the asset's current check and log/alert any state change.
 
@@ -45,11 +77,15 @@ def record_check(db: Session, hostname: Hostname, result: dict[str, Any], *, not
     previous_result = previous.result if previous else None
 
     was_blacklisted = hostname.is_blacklisted
+    listed_before = known_listings(db, hostname.id)
     bl = blacklist_state(result)
-    # Errored or inconclusive DNSBL runs keep the previous status.
+    # Errored or inconclusive DNSBL runs keep the previous status, and so does
+    # a listing whose own list did not answer.
     if bl is not None and not bl["inconclusive"]:
-        hostname.is_blacklisted = bool(bl["listed"])
+        still = (listed_before or set()) & unanswered_lists(result)
+        hostname.is_blacklisted = bool(bl["listed"]) or bool(still)
     hostname.last_checked = datetime.now(UTC)
+    remember_role(hostname, split_result(result))
 
     # Before the result is saved: it marks listings still waiting on a removal
     # request as "requested", so that status carries into this check.
@@ -71,6 +107,7 @@ def record_check(db: Session, hostname: Hostname, result: dict[str, Any], *, not
         is_blacklisted=hostname.is_blacklisted,
         ssl_warning_days=prefs_row.ssl_expiry_warning_days,
         domain_warning_days=prefs_row.domain_expiry_warning_days,
+        listed_before=listed_before,
     )
     rows = [AssetEvent(hostname_id=hostname.id, check_id=check.id, **event) for event in detected]
     db.add_all(rows)
@@ -161,7 +198,7 @@ def prune_history(db: Session, retention_days: int) -> dict[str, int]:
     """
     if not retention_days or retention_days <= 0:
         return {"checks": 0, "events": 0}
-    # Stored timestamps are naive UTC (SQLite), so compare against naive UTC.
+    # Stored timestamps are naive UTC, so compare against naive UTC.
     cutoff = (datetime.now(UTC) - timedelta(days=retention_days)).replace(tzinfo=None)
     checks = (
         db.query(CheckHistory)

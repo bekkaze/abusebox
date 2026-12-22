@@ -20,10 +20,14 @@ def _text(el: ElementTree.Element | None, path: str, default: str = "") -> str:
     return (node.text or "").strip() if node is not None else default
 
 
+# What an INTEGER column holds. The number comes from whoever sent the report.
+_MAX_INT = 2**31 - 1
+
+
 def _int(el: ElementTree.Element | None, path: str, default: int = 0) -> int:
     raw = _text(el, path)
     try:
-        return int(raw)
+        return max(-_MAX_INT, min(int(raw), _MAX_INT))
     except (ValueError, TypeError):
         return default
 

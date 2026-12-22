@@ -3,11 +3,25 @@ from sqlalchemy.orm import declarative_base, sessionmaker
 
 from app.core.config import settings
 
-_is_sqlite = settings.database_url.startswith("sqlite")
+
+def database_url(url: str) -> str:
+    """*url* with the driver AbuseBox ships.
+
+    Hosting providers hand out postgres:// and postgresql://. SQLAlchemy
+    refuses the first and reads the second as psycopg2, which is not installed.
+    """
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url[len(prefix):]
+    return url
+
+
+_url = database_url(settings.database_url)
+_is_sqlite = _url.startswith("sqlite")
 
 # check_same_thread: the scheduler's worker threads share this engine.
 connect_args = {"check_same_thread": False} if _is_sqlite else {}
-engine = create_engine(settings.database_url, connect_args=connect_args, pool_pre_ping=True)
+engine = create_engine(_url, connect_args=connect_args, pool_pre_ping=True)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 

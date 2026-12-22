@@ -8,7 +8,11 @@ import os
 import tempfile
 
 _TMP = tempfile.mkdtemp(prefix="abusebox-tests-")
-os.environ["DATABASE_URL"] = f"sqlite:///{os.path.join(_TMP, 'test.db')}"
+# SQLite unless told otherwise. CI also runs the suite with TEST_DATABASE_URL set
+# to an empty PostgreSQL database, whose tables are dropped before every test.
+os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL") or f"sqlite:///{os.path.join(_TMP, 'test.db')}"
+# A session a test forgot to close should fail that test, not hang the run.
+os.environ.setdefault("PGOPTIONS", "-c lock_timeout=10s")
 os.environ["SECRET_KEY_FILE"] = os.path.join(_TMP, ".secret_key")
 os.environ["SCHEDULER_ENABLED"] = "false"
 os.environ["DEFAULT_ADMIN_PASSWORD"] = "password123"

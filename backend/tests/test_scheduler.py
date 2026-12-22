@@ -26,8 +26,12 @@ def _stored_hostname(last_checked: datetime | None, interval: int | None = None)
             check_interval_minutes=interval,
         ))
         db.commit()
-    db = SessionLocal()
-    return db.query(Hostname).one()
+    with SessionLocal() as db:
+        hostname = db.query(Hostname).one()
+        # Detached rather than left in an open session: on PostgreSQL that
+        # session's read lock would block the next test from dropping tables.
+        db.expunge(hostname)
+        return hostname
 
 
 def test_never_checked_is_due():

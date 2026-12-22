@@ -27,7 +27,8 @@ from app.services.app_settings import get_app_settings
 from app.services.check_runner import get_toggles_from_hostname, run_enabled_checks
 from app.services.health import summarize
 from app.services.monitoring import queue_rechecks, record_check
-from app.services.removals import listing_report
+from app.services.removals import listing_report, relisted_providers, requests_by_asset
+from app.services.risk_history import biggest_movers, risk_history
 
 router = APIRouter(prefix="/hostname", tags=["hostname"])
 
@@ -64,6 +65,7 @@ def _to_hostname_response(hostname: Hostname) -> HostnameResponse:
         hostname=hostname.hostname,
         description=hostname.description,
         owner=hostname.owner,
+        role=hostname.role,
         is_alert_enabled=hostname.is_alert_enabled,
         is_monitor_enabled=hostname.is_monitor_enabled,
         status=hostname.status,
@@ -119,6 +121,7 @@ def create_hostname(
         hostname=payload.hostname,
         description=payload.description,
         owner=_clean_owner(payload.owner),
+        role=payload.role,
         is_alert_enabled=payload.is_alert_enabled,
         is_monitor_enabled=payload.is_monitor_enabled,
         check_blacklist=payload.check_blacklist,
@@ -175,6 +178,7 @@ def create_hostnames_bulk(
                 hostname=item.hostname,
                 description=item.description,
                 owner=_clean_owner(item.owner),
+                role=item.role,
                 is_alert_enabled=item.is_alert_enabled,
                 is_monitor_enabled=item.is_monitor_enabled,
                 check_blacklist=item.check_blacklist,
@@ -188,8 +192,10 @@ def create_hostnames_bulk(
                 check_interval_minutes=item.check_interval_minutes,
                 status="active",
             )
-            db.add(hostname)
-            db.flush()
+            # A savepoint, so one row the database refuses is one error in the
+            # result and not the end of the whole batch.
+            with db.begin_nested():
+                db.add(hostname)
 
             existing_set.add(item.hostname)
             created += 1
@@ -236,6 +242,7 @@ def import_cidr(
                 hostname=ip_str,
                 description=payload.description or f"CIDR import: {payload.cidr}",
                 owner=_clean_owner(payload.owner),
+                role=payload.role,
                 is_alert_enabled=payload.is_alert_enabled,
                 is_monitor_enabled=payload.is_monitor_enabled,
                 check_blacklist=payload.check_blacklist,
@@ -248,8 +255,10 @@ def import_cidr(
                 check_mail_server=payload.check_mail_server,
                 status="active",
             )
-            db.add(hostname)
-            db.flush()
+            # A savepoint, so one row the database refuses is one error in the
+            # result and not the end of the whole batch.
+            with db.begin_nested():
+                db.add(hostname)
             existing_set.add(ip_str)
             created += 1
         except Exception as exc:
@@ -279,6 +288,7 @@ def _health_options(db: Session) -> dict:
         "domain_warning_days": prefs.domain_expiry_warning_days,
         "global_interval_minutes": prefs.scheduler_interval_minutes,
         "scheduler_enabled": prefs.scheduler_enabled,
+        "risk_model": prefs.risk_model,
     }
 
 
@@ -356,7 +366,13 @@ def _asset_rows(db: Session, user: User, include_result: bool) -> list[HostnameL
     )
     latest = _latest_checks(db, [hostname.id for hostname in hostnames])
     options = _health_options(db)
-    return [_to_list_item(hostname, latest.get(hostname.id), options, include_result) for hostname in hostnames]
+    # Only score 2 reads removal requests, so score 1 does not pay for them.
+    requests = requests_by_asset(db, [hostname.id for hostname in hostnames]) if options["risk_model"] == 2 else {}
+    return [
+        _to_list_item(hostname, latest.get(hostname.id),
+                      {**options, "relisted": relisted_providers(requests.get(hostname.id, []))}, include_result)
+        for hostname in hostnames
+    ]
 
 
 @router.get("/list/", response_model=list[HostnameListItem])
@@ -454,12 +470,25 @@ def bulk_action(
     return BulkActionResult(affected=len(hostnames))
 
 
+@router.get("/movers/")
+def get_movers(
+    days: int = Query(7, ge=1, le=90, description="How far back to compare with."),
+    limit: int = Query(5, ge=1, le=50, description="Assets in each direction."),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Assets whose risk score rose or fell most, with what moved each one."""
+    return biggest_movers(db, user.id, model=get_app_settings(db).risk_model, days=days, limit=limit)
+
+
 @router.get("/{pk}", response_model=HostnameListItem)
 def get_hostname(pk: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     hostname = db.query(Hostname).filter(Hostname.id == pk, Hostname.user_id == user.id).first()
     if not hostname:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Hostname not found")
-    return _to_list_item(hostname, _latest_checks(db, [hostname.id]).get(hostname.id), _health_options(db))
+    requests = requests_by_asset(db, [hostname.id]).get(hostname.id, [])
+    options = {**_health_options(db), "relisted": relisted_providers(requests), "compare_risk": True}
+    return _to_list_item(hostname, _latest_checks(db, [hostname.id]).get(hostname.id), options)
 
 
 @router.get("/{pk}/listings/")
@@ -470,6 +499,23 @@ def get_listings(pk: int, db: Session = Depends(get_db), user: User = Depends(ge
     if not hostname:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Hostname not found")
     return listing_report(db, hostname)
+
+
+@router.get("/{pk}/risk-history/")
+def get_risk_history(
+    pk: int,
+    limit: int = Query(100, ge=1, le=500, description="Most recent checks to score."),
+    model: int | None = Query(None, ge=1, le=2, description="Score model. Defaults to the one chosen in Settings."),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """The asset's risk score at each stored check, oldest first, and every
+    move of 10 points or more with its cause. A check whose blacklist run was
+    inconclusive has a null score."""
+    hostname = db.query(Hostname).filter(Hostname.id == pk, Hostname.user_id == user.id).first()
+    if not hostname:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Hostname not found")
+    return risk_history(db, hostname, model=model or get_app_settings(db).risk_model, limit=limit)
 
 
 @router.get("/{pk}/checks/{check_id}")
@@ -535,10 +581,14 @@ def update_hostname(
     if duplicate:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Hostname already exists")
 
+    if hostname.hostname != payload.hostname:
+        hostname.seen_role = None  # what the checks saw was about the old target
     hostname.hostname_type = payload.hostname_type
     hostname.hostname = payload.hostname
     hostname.description = payload.description
     hostname.owner = _clean_owner(payload.owner)
+    if "role" in payload.model_fields_set:
+        hostname.role = payload.role
     hostname.is_alert_enabled = payload.is_alert_enabled
     hostname.is_monitor_enabled = payload.is_monitor_enabled
     hostname.status = payload.status

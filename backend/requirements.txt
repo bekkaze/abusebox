@@ -17,3 +17,5 @@ dnspython==2.9.2
 publicsuffixlist==1.1.2.20261101
 python-multipart==0.0.32
 alembic==1.20.1
+# PostgreSQL, used only when DATABASE_URL points at one
+psycopg[binary]==3.3.10
