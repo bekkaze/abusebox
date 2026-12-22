@@ -32,6 +32,8 @@ Nothing about your current scores changes on upgrade.
 - One row a bulk or CIDR import could not save no longer loses the rows before it.
 - A TLS warning on the SSL check could repeat OpenSSL's own error text. It now uses AbuseBox's wording, like every other failure.
 - cross-spawn 7.1.2 ([GHSA-w3gc-668g-rf8f](https://github.com/advisories/GHSA-w3gc-668g-rf8f), [GHSA-m6qr-m48x-3xhh](https://github.com/advisories/GHSA-m6qr-m48x-3xhh)). Used only when linting on a development machine, and never in the images.
+- Vite 6.4.6 ([GHSA-p4f5-76q4-ffq7](https://github.com/advisories/GHSA-p4f5-76q4-ffq7), critical). It is in the development server, which the Docker images do not contain. **If you run a manual install with `yarn dev`, update now**: `git pull`, then `yarn install`, and restart it.
+- React Router 7.18.5 ([GHSA-2rq8-3rm6-2w8f](https://github.com/advisories/GHSA-2rq8-3rm6-2w8f), [GHSA-qhgm-jj2j-75wj](https://github.com/advisories/GHSA-qhgm-jj2j-75wj)). Both are in server-side rendering, which AbuseBox does not use.
 - Base images: Node.js 22.23.5 for the build and nginx 1.30.8.
 
 ## [1.6.0] - 2026-11-18
