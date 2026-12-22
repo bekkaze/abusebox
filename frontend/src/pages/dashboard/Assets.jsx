@@ -38,6 +38,7 @@ const initialFormData = {
   hostname: "",
   description: "",
   owner: "",
+  role: "",
   is_alert_enabled: false,
   is_monitor_enabled: true,
   check_blacklist: true,
@@ -473,7 +474,7 @@ export default function Assets() {
   const handleSubmit = async () => {
     setSubmitting(true);
     try {
-      await hostnameService.createHostname({ ...formData, hostname: formData.hostname.trim(), description: formData.description || null, owner: formData.owner || null });
+      await hostnameService.createHostname({ ...formData, hostname: formData.hostname.trim(), description: formData.description || null, owner: formData.owner || null, role: formData.role || null });
       toast.success(`Added ${formData.hostname.trim()}`);
       setFormData({ ...initialFormData });
       setAddModalOpen(false);

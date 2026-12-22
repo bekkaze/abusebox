@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from app.core.security import get_current_user
 from app.core.timeutil import to_utc_iso
 from app.db.session import get_db
+from app.db.types import fit
 from app.models import User
 from app.models.dmarc_report import DmarcReport, DmarcReportRecord
 from app.services.dmarc_parser import extract_xml, parse_dmarc_xml, summarize_reports
@@ -65,11 +66,11 @@ async def upload_dmarc_report(
         policy_pct=parsed["policy"].get("pct"),
         raw_xml=xml_string,
     )
-    db.add(report)
+    db.add(fit(report))
     db.flush()
 
     for rec in parsed["records"]:
-        db.add(DmarcReportRecord(
+        db.add(fit(DmarcReportRecord(
             report_id=report.id,
             source_ip=rec["source_ip"],
             count=rec["count"],
@@ -83,7 +84,7 @@ async def upload_dmarc_report(
             spf_results=rec.get("spf_results", []),
             dkim_aligned=rec.get("dkim_aligned"),
             spf_aligned=rec.get("spf_aligned"),
-        ))
+        )))
 
     db.commit()
     db.refresh(report)
@@ -110,7 +111,7 @@ def list_reports(
     query = db.query(DmarcReport).filter(DmarcReport.user_id == user.id)
     if domain:
         query = query.filter(DmarcReport.domain == domain.strip().lower())
-    reports = query.order_by(DmarcReport.date_begin.desc()).all()
+    reports = query.order_by(DmarcReport.date_begin.desc().nulls_last(), DmarcReport.id.desc()).all()
 
     return [
         {

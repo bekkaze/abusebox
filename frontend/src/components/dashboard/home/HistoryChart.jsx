@@ -3,24 +3,7 @@ import { Link } from 'react-router-dom';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import axios from 'axios';
 import { SkeletonLine } from '../../shared/Skeleton';
-
-// Within ~2 days the date alone repeats on every tick, so show the time instead.
-const tickFormatter = (points) => {
-  const times = points.map((p) => new Date(p.date).getTime()).filter((t) => !Number.isNaN(t));
-  const short = times.length > 1 && Math.max(...times) - Math.min(...times) < 2 * 86400000;
-  return (iso) => {
-    const date = new Date(iso);
-    if (Number.isNaN(date.getTime())) return '';
-    return short
-      ? date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
-      : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-  };
-};
-
-const formatFull = (iso) => {
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-};
+import { axisStroke, axisTick, formatMoment, gridStroke, tickFormatterFor, tooltipStyle } from '../../shared/chart';
 
 export default function HistoryChart({ hostnameId, hostname, showHostname = true }) {
   const [data, setData] = useState([]);
@@ -80,21 +63,14 @@ export default function HistoryChart({ hostnameId, hostname, showHostname = true
           <div aria-hidden="true">
             <ResponsiveContainer width="100%" height={160}>
               <BarChart data={data} margin={{ top: 4, right: 4, bottom: 0, left: -20 }}>
-                <CartesianGrid vertical={false} stroke="rgb(var(--rule))" />
-                <XAxis dataKey="date" tickFormatter={tickFormatter(data)} tick={{ fontSize: 11, fill: 'rgb(var(--ink-2))', fontFamily: 'Commit Mono, monospace' }} stroke="rgb(var(--rule-strong))" tickLine={false} minTickGap={24} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: 'rgb(var(--ink-2))', fontFamily: 'Commit Mono, monospace' }} stroke="rgb(var(--rule-strong))" tickLine={false} axisLine={false} />
+                <CartesianGrid vertical={false} stroke={gridStroke} />
+                <XAxis dataKey="date" tickFormatter={tickFormatterFor(data.map((point) => new Date(point.date).getTime()))} tick={axisTick} stroke={axisStroke} tickLine={false} minTickGap={24} />
+                <YAxis allowDecimals={false} tick={axisTick} stroke={axisStroke} tickLine={false} axisLine={false} />
                 <Tooltip
-                  labelFormatter={formatFull}
+                  labelFormatter={formatMoment}
                   formatter={(value, _name, item) => [`${value} of ${item.payload.total}`, 'Listed on']}
                   cursor={{ fill: 'rgb(var(--ink) / 0.06)' }}
-                  contentStyle={{
-                    borderRadius: '6px',
-                    fontSize: '12px',
-                    border: '1px solid rgb(var(--rule))',
-                    background: 'rgb(var(--paper))',
-                    color: 'rgb(var(--ink))',
-                    boxShadow: '0 4px 12px rgb(0 0 0 / 0.08)',
-                  }}
+                  contentStyle={tooltipStyle}
                 />
                 <Bar dataKey="detected" name="Listed on" fill="rgb(var(--s5))" radius={[2, 2, 0, 0]} maxBarSize={18} />
               </BarChart>

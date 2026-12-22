@@ -1,6 +1,7 @@
 import { Fragment, useId } from "react";
 import { Dialog, Transition } from "@headlessui/react";
 import { inputClass, primaryButtonClass, secondaryButtonClass, selectClass, Spinner } from "../../shared/ui";
+import { ROLE_OPTIONS } from "../../shared/roles";
 import { CHECK_TOGGLES, detectHostnameType, toggleValue } from "./assetForm";
 
 // Dialog surface and form vocabulary: flat paper, hairline border, one soft shadow.
@@ -102,6 +103,14 @@ export default function AddNewMonitorDialog({ formData, handleInputChange, handl
                     Description <span className="font-normal text-ink-2">(optional)</span>
                   </label>
                   <input id={`${id}-description`} type="text" name="description" value={formData.description || ""} onChange={handleInputChange} maxLength={255} placeholder="Outbound mail relay" className={inputClass} />
+                </div>
+
+                <div>
+                  <label htmlFor={`${id}-role`} className={labelClass}>Role</label>
+                  <select id={`${id}-role`} name="role" value={formData.role || ""} onChange={handleInputChange} className={selectClass} aria-describedby={`${id}-role-help`}>
+                    {ROLE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                  </select>
+                  <p id={`${id}-role-help`} className="mt-1 text-xs text-ink-2">What it is for. Risk score 2 reads this. Automatic goes by what the checks see.</p>
                 </div>
 
                 <fieldset>

@@ -8,7 +8,16 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.docs import get_redoc_html
 
 from app import __version__
-from app.api.routers import auth_router, blacklist_router, dmarc_router, events_router, hostname_router, settings_router, tools_router
+from app.api.routers import (
+    auth_router,
+    blacklist_router,
+    dmarc_router,
+    events_router,
+    hostname_router,
+    outcomes_router,
+    settings_router,
+    tools_router,
+)
 from app.core.config import settings
 from app.core.logconfig import configure_logging
 from app.db.init_data import seed_default_admin
@@ -86,6 +95,7 @@ def create_app() -> FastAPI:
     app.include_router(dmarc_router)
     app.include_router(events_router)
     app.include_router(hostname_router)
+    app.include_router(outcomes_router)
     app.include_router(settings_router)
     app.include_router(tools_router)
 

@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "backend"
-version = "1.6.0"
+version = "1.7.0"
 description = "AbuseBox FastAPI backend"
 authors = ["bekkaze <bekkaze7@gmail.com>"]
 readme = "README.md"
@@ -20,6 +20,7 @@ certifi = ">=2026.10.19"
 dnspython = "^2.9.2"
 python-multipart = "^0.0.32"
 alembic = "^1.20.1"
+psycopg = {version = "^3.3.10", extras = ["binary"]}
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^9.1.1"

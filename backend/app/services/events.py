@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.services.health import blacklist_state, domain_expiry_days, server_state, ssl_state
+from app.services.health import blacklist_state, domain_expiry_days, server_state, ssl_state, unanswered_lists
 
 # Event types and whether an alert can be sent for them.
 EVENT_TYPES = {
@@ -41,11 +41,17 @@ def detect_events(
     is_blacklisted: bool,
     ssl_warning_days: int = 14,
     domain_warning_days: int = 30,
+    listed_before: set[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Events for the change from *previous* to *current* (both raw check results).
 
     With no previous result (first check), only problems are reported, so a new
     asset that is already listed or down still shows up in the activity log.
+
+    *listed_before* is every listing already announced and still open
+    (monitoring.open_listings), and is what decides the blacklist events when
+    given. *previous* alone cannot: after a check that got no answer an old
+    listing looks new, and a new one can look old.
     """
     events: list[dict[str, Any]] = []
     first_check = previous is None
@@ -56,7 +62,11 @@ def detect_events(
     if new_bl is not None and not new_bl["inconclusive"]:
         new_set = set(new_bl["listed"])
         old_set = set(old_bl["listed"]) if old_bl else set()
-        if old_bl is not None:
+        if listed_before is not None:
+            old_set = set(listed_before)
+            # A list that did not answer this time has not delisted anything.
+            new_set |= old_set & unanswered_lists(current)
+        if old_bl is not None or listed_before is not None:
             # A list AbuseBox no longer checks (e.g. removed in an upgrade)
             # hasn't delisted the asset; ignore it on both sides.
             old_set &= set(new_bl["providers"])
@@ -72,7 +82,7 @@ def detect_events(
                 "blacklist.delisted", "success", "No longer listed on any blacklist",
                 removed=sorted(old_set),
             ))
-        elif is_blacklisted and old_bl is not None and new_set != old_set:
+        elif is_blacklisted and (old_bl is not None or listed_before is not None) and new_set != old_set:
             added, removed = sorted(new_set - old_set), sorted(old_set - new_set)
             if added:
                 events.append(_event(

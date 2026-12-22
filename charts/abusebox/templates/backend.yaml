@@ -1,0 +1,158 @@
+{{- $name := include "abusebox.fullname" . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-backend
+  labels:
+    {{- include "abusebox.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backend
+spec:
+  # Always one. The scheduler runs inside the API process, so a second replica
+  # would run every check, and send every alert, twice. Recreate for the same
+  # reason: a rolling update has both for a while.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "abusebox.selector" . | nindent 6 }}
+      app.kubernetes.io/component: backend
+  template:
+    metadata:
+      labels:
+        {{- include "abusebox.selector" . | nindent 8 }}
+        app.kubernetes.io/component: backend
+      annotations:
+        checksum/config: {{ printf "%s%s" (include (print $.Template.BasePath "/secret.yaml") .) (include (print $.Template.BasePath "/resolver-config.yaml") .) | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      {{- include "abusebox.scheduling" . | nindent 6 }}
+      securityContext:
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: backend
+          image: "{{ .Values.image.backend.repository }}:{{ .Values.image.backend.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          env:
+            - name: SECRET_KEY_FILE
+              value: /app/data/.secret_key
+            {{- if .Values.database.existingSecret }}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.existingSecret }}
+                  key: {{ .Values.database.existingSecretKey }}
+            {{- else if .Values.database.url }}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $name }}
+                  key: DATABASE_URL
+            {{- else }}
+            - name: DATABASE_URL
+              value: sqlite:////app/data/app.db
+            {{- end }}
+            - name: DEFAULT_ADMIN_USERNAME
+              value: {{ .Values.admin.username | quote }}
+            - name: DEFAULT_ADMIN_EMAIL
+              value: {{ .Values.admin.email | quote }}
+            {{- if .Values.admin.password }}
+            - name: DEFAULT_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $name }}
+                  key: DEFAULT_ADMIN_PASSWORD
+            {{- end }}
+            {{- if .Values.resolver.enabled }}
+            - name: DNSBL_NAMESERVERS
+              value: 127.0.0.1
+            {{- else if .Values.resolver.nameservers }}
+            - name: DNSBL_NAMESERVERS
+              value: {{ .Values.resolver.nameservers | quote }}
+            {{- end }}
+            {{- if .Values.ingress.enabled }}
+            - name: APP_CORS_ALLOWED_ORIGINS
+              value: {{ printf "%s://%s" (ternary "https" "http" (not (empty .Values.ingress.tls))) .Values.ingress.host | quote }}
+            {{- end }}
+            {{- range $key, $value := .Values.env }}
+            - name: {{ $key }}
+              value: {{ $value | quote }}
+            {{- end }}
+          {{- with .Values.envFrom }}
+          envFrom:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: 8100
+          # Migrations run before the API answers, and a large database can
+          # take a while over them: five minutes before it counts as failed.
+          startupProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
+          volumeMounts:
+            - name: data
+              mountPath: /app/data
+          {{- with .Values.backend.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+        {{- if .Values.resolver.enabled }}
+        - name: resolver
+          image: "{{ .Values.image.resolver.repository }}:{{ .Values.image.resolver.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - name: resolver-config
+              mountPath: /etc/unbound/custom.conf.d
+              readOnly: true
+          {{- with .Values.resolver.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+        {{- end }}
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ .Values.persistence.existingClaim | default (printf "%s-data" $name) }}
+        {{- if .Values.resolver.enabled }}
+        - name: resolver-config
+          configMap:
+            name: {{ $name }}-resolver
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-backend
+  labels:
+    {{- include "abusebox.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backend
+spec:
+  selector:
+    {{- include "abusebox.selector" . | nindent 4 }}
+    app.kubernetes.io/component: backend
+  ports:
+    - name: http
+      port: 8100
+      targetPort: http

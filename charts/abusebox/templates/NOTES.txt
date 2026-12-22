@@ -1,0 +1,21 @@
+{{- $name := include "abusebox.fullname" . -}}
+AbuseBox {{ .Chart.AppVersion }} is starting.
+
+Open it:
+{{- if .Values.ingress.enabled }}
+  {{ ternary "https" "http" (not (empty .Values.ingress.tls)) }}://{{ .Values.ingress.host }}
+{{- else }}
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ $name }} 3000:{{ .Values.service.port }}
+  http://localhost:3000
+{{- end }}
+
+Sign in as "{{ .Values.admin.username }}".
+{{- if .Values.admin.password }} The password is the one you set in admin.password.
+{{- else }} On a first install, read the generated password with:
+  kubectl -n {{ .Release.Namespace }} exec deploy/{{ $name }}-backend -c backend -- cat /app/data/initial_admin_password
+{{- end }}
+Change it in Settings; the saved copy is deleted when you do.
+{{- if and .Values.persistence.keep (not .Values.persistence.existingClaim) }}
+
+Uninstalling keeps the volume {{ $name }}-data. Delete the claim yourself to remove the data.
+{{- end }}

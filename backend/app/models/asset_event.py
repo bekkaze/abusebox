@@ -1,9 +1,10 @@
 from datetime import UTC, datetime
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String
+from sqlalchemy import JSON, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.session import Base
+from app.db.types import UTCNaive
 
 
 class AssetEvent(Base):
@@ -20,6 +21,6 @@ class AssetEvent(Base):
     severity: Mapped[str] = mapped_column(String(10), nullable=False)  # critical | warning | info | success
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     details: Mapped[dict | None] = mapped_column(JSON, nullable=True)
-    created: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC), nullable=False, index=True)
+    created: Mapped[datetime] = mapped_column(UTCNaive, default=lambda: datetime.now(UTC), nullable=False, index=True)
 
     hostname_ref = relationship("Hostname", back_populates="events")

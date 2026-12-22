@@ -33,7 +33,7 @@ Open `http://localhost:3000` and sign in as `admin` with the password the first 
 docker compose exec backend cat /app/data/initial_admin_password
 ```
 
-Change it in Settings straight away. Unraid, Portainer and CasaOS installs are in [Installation](docs/installation.md).
+Change it in Settings straight away. Kubernetes, Unraid, Portainer and CasaOS installs are in [Installation](docs/installation.md).
 
 ## Manual setup
 
@@ -70,11 +70,13 @@ A manual install has no bundled DNS resolver, so blacklist lookups go through wh
 - **Mail authentication** — SPF, DKIM and DMARC graded A to F, plus DMARC aggregate reports
 - **Reachability** — DNS records, ports 80 and 443, HTTP status and response time
 
-Every asset gets a **risk score out of 100**, weighted by the severity each finding decodes to, so one critical listing outranks three cosmetic ones — and the score shows its working, factor by factor. The dashboard opens on what needs action.
+Every asset gets a **risk score out of 100**, weighted by the severity each finding decodes to, so one critical listing outranks three cosmetic ones — and the score shows its working, factor by factor. Each asset has its score over time with the cause of every big move, and the dashboard opens on what needs action and what moved most this week.
+
+**Outcomes** adds it up over a period: listings that appeared and cleared, how long they lasted, and whether removals held, next to the period before. It exports as totals only, with nothing in it that names an asset.
 
 Checks re-run on a schedule you set globally or per asset. When something is listed, delisted, goes down or is about to expire, AbuseBox tells you by email, Slack, Discord or webhook, and the activity log keeps what changed between checks, with a listing history per asset.
 
-Add assets one at a time, as a list of up to 300, or a whole /24. Day to day there is delist tracking with a link to each list's removal page, table and card views with search, filters, sorting and paging done on the server, an owner per asset, bulk actions and CSV export, a command palette (Ctrl/Cmd + K), light and dark themes, a mobile layout, multiple users with admin roles, and a REST API with Swagger docs. A public quick-check page needs no account; everything else requires sign-in.
+Add assets one at a time, as a list of up to 300, or a whole /24. Day to day there is delist tracking with a link to each list's removal page, table and card views with search, filters, sorting and paging done on the server, an owner per asset, bulk actions and CSV export, a command palette (Ctrl/Cmd + K), light and dark themes, a mobile layout, multiple users with admin roles, and a REST API with Swagger docs. Data lives in one SQLite file, or in PostgreSQL if you prefer. A public quick-check page needs no account; everything else requires sign-in.
 
 ## Results you can trust
 
@@ -86,7 +88,7 @@ Nor is one listing like another. Spamhaus SBL means a spam source and PBL means 
 
 ## Documentation
 
-- [Installation](docs/installation.md) — Docker, manual, Unraid, Portainer, CasaOS, and upgrading
+- [Installation](docs/installation.md) — Docker, Kubernetes, PostgreSQL, Unraid, Portainer, CasaOS, and upgrading
 - [Configuration](docs/configuration.md) — every environment variable
 - [Troubleshooting](docs/troubleshooting.md) — blacklists showing "No answer", WHOIS timeouts
 - [API](docs/api.md) — endpoints, tokens and the Swagger docs

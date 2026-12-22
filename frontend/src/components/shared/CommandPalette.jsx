@@ -8,6 +8,7 @@ import { SeverityCode } from './activity';
 import { assetTypeLabel } from '../dashboard/blacklistMonitor/assetForm';
 
 const SETTINGS_SHORTCUTS = [
+  { key: 'settings-risk', label: 'Risk score model', to: '/dashboard/settings?tab=risk' },
   { key: 'settings-notifications', label: 'Notification settings', to: '/dashboard/settings?tab=notifications' },
   { key: 'settings-retention', label: 'Data retention', to: '/dashboard/settings?tab=retention' },
   { key: 'settings-security', label: 'Change password', to: '/dashboard/settings?tab=security' },

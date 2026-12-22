@@ -19,9 +19,10 @@ from app.models import AssetEvent, CheckHistory, Hostname, User
 from app.services.app_settings import effective_webhook_url, get_app_settings
 from app.services.check_runner import get_toggles_from_hostname, run_enabled_checks
 from app.services.events import detect_events
-from app.services.health import blacklist_state
+from app.services.health import blacklist_state, split_result, unanswered_lists
 from app.services.notifications import notify_events
 from app.services.removals import track_requests
+from app.services.roles import remember_role
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +36,36 @@ def latest_check(db: Session, hostname_id: int) -> CheckHistory | None:
     )
 
 
+# How far back an upgraded asset's open listings are looked for, once.
+_UPGRADE_SCAN = 50
+
+
+def open_listings(db: Session, hostname: Hostname) -> set[str]:
+    """Lists the asset is on: announced, and not seen to clear since.
+
+    Only what was announced counts. A listing first seen in a check that was
+    inconclusive has had no event or alert, so it must still look new to the
+    first check that can report it.
+    """
+    if hostname.open_listings is not None:
+        return set(hostname.open_listings)
+    # Not checked since the upgrade to 1.7. Earlier releases kept only the
+    # yes or no, taken from the last check that was conclusive.
+    if not hostname.is_blacklisted:
+        return set()
+    rows = (
+        db.query(CheckHistory.result)
+        .filter(CheckHistory.hostname_id == hostname.id)
+        .order_by(CheckHistory.id.desc())
+        .limit(_UPGRADE_SCAN)
+    )
+    for (result,) in rows:
+        state = blacklist_state(result)
+        if state is not None and not state["inconclusive"]:
+            return set(state["listed"])
+    return set()
+
+
 def record_check(db: Session, hostname: Hostname, result: dict[str, Any], *, notify: bool = True) -> list[AssetEvent]:
     """Persist *result* as the asset's current check and log/alert any state change.
 
@@ -45,11 +76,17 @@ def record_check(db: Session, hostname: Hostname, result: dict[str, Any], *, not
     previous_result = previous.result if previous else None
 
     was_blacklisted = hostname.is_blacklisted
+    listed_before = open_listings(db, hostname)
     bl = blacklist_state(result)
-    # Errored or inconclusive DNSBL runs keep the previous status.
+    # Errored or inconclusive DNSBL runs keep the previous status, and so does
+    # a listing whose own list did not answer. A list that was not asked at all
+    # (dropped in an upgrade, or its key removed) is let go.
     if bl is not None and not bl["inconclusive"]:
-        hostname.is_blacklisted = bool(bl["listed"])
+        listed_now = set(bl["listed"]) | (listed_before & unanswered_lists(result))
+        hostname.is_blacklisted = bool(listed_now)
+        hostname.open_listings = sorted(listed_now)
     hostname.last_checked = datetime.now(UTC)
+    remember_role(hostname, split_result(result))
 
     # Before the result is saved: it marks listings still waiting on a removal
     # request as "requested", so that status carries into this check.
@@ -71,6 +108,7 @@ def record_check(db: Session, hostname: Hostname, result: dict[str, Any], *, not
         is_blacklisted=hostname.is_blacklisted,
         ssl_warning_days=prefs_row.ssl_expiry_warning_days,
         domain_warning_days=prefs_row.domain_expiry_warning_days,
+        listed_before=listed_before,
     )
     rows = [AssetEvent(hostname_id=hostname.id, check_id=check.id, **event) for event in detected]
     db.add_all(rows)
@@ -161,7 +199,7 @@ def prune_history(db: Session, retention_days: int) -> dict[str, int]:
     """
     if not retention_days or retention_days <= 0:
         return {"checks": 0, "events": 0}
-    # Stored timestamps are naive UTC (SQLite), so compare against naive UTC.
+    # Stored timestamps are naive UTC, so compare against naive UTC.
     cutoff = (datetime.now(UTC) - timedelta(days=retention_days)).replace(tzinfo=None)
     checks = (
         db.query(CheckHistory)

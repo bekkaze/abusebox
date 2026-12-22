@@ -21,12 +21,14 @@ Everything available:
 
 | Variable | Description | Default |
 |---|---|---|
-| `APP_SECRET_KEY` | JWT signing secret. If unset, a random one is generated and saved as `.secret_key` next to the database | generated |
+| `APP_SECRET_KEY` | JWT signing secret. If unset, a random one is generated and saved to `SECRET_KEY_FILE` | generated |
+| `SECRET_KEY_FILE` | Where the generated secret is kept, with `initial_admin_password` beside it | next to the SQLite file, or in the data directory with PostgreSQL |
 | `APP_DEBUG` | Show error tracebacks (development only) | `false` |
 | `APP_CORS_ALLOWED_ORIGINS` | Comma-separated browser origins allowed to call the API | `http://localhost:3000` |
-| `DATABASE_URL` | Database connection string. Ignored by Docker Compose, which always uses the data volume | SQLite |
+| `DATABASE_URL` | Database connection string: `sqlite:///` or `postgresql://`. Docker Compose sets it itself, see [PostgreSQL](installation.md#postgresql) | SQLite |
+| `POSTGRES_PASSWORD` | Used only by `docker-compose.postgres.yml`. Letters and digits | unset |
 | `DEFAULT_ADMIN_USERNAME` | Admin account created on the first start only | `admin` |
-| `DEFAULT_ADMIN_PASSWORD` | Password for that account. If empty, a random one is generated and saved as `initial_admin_password` next to the database, readable only by the backend's user | generated |
+| `DEFAULT_ADMIN_PASSWORD` | Password for that account. If empty, a random one is generated and saved as `initial_admin_password` in the data directory, readable only by the backend's user | generated |
 | `DEFAULT_ADMIN_EMAIL`, `DEFAULT_ADMIN_PHONE` | Contact details for that account. The email is where its alerts go, and each user can change their own in **Settings → Notifications** | `admin@abusebox.local` |
 | `ABUSEIPDB_API_KEY` | Enables AbuseIPDB reputation checks ([free key](https://www.abuseipdb.com/account/api)) | unset |
 | `SPAMHAUS_DQS_KEY` | Spamhaus [Data Query Service](https://www.spamhaus.com/data-access/free-data-query-service/) key. When set, Spamhaus lookups use your key instead of the public mirror. The free public mirror is for non-commercial use only; ISPs and commercial users need a paid key | unset |
@@ -45,3 +47,20 @@ Everything available:
 | `DISABLE_API_DOCS` | `true` hides the Swagger and ReDoc pages and the OpenAPI schema | `false` |
 
 > DNS Records, SSL Checker, WHOIS, SPF/DKIM/DMARC, and Server Status work out of the box with no API keys.
+
+## Risk score
+
+**Settings → Risk score** chooses which score ranks your assets, for everyone on the install. The page shows both side by side, with the reason for each difference, before you change anything.
+
+| | Score 1 (default) | Score 2 (preview, the default from 2.0) |
+|---|---|---|
+| Blacklists | 40 | 40. A listing that came back after removal counts for half as much again. For a web server or a domain, listings about the provider's range are left out |
+| Reachability | 20, ports 80 and 443 | 18, port 25 for a mail server |
+| Mail setup | 8, SPF/DKIM/DMARC grade | 14, the grade plus reverse DNS, greeting and STARTTLS |
+| Certificate | 14, the web one | 12, the mail one for a mail server |
+| Domain expiry | 12 | 10 |
+| AbuseIPDB | 6 | 6, not for a domain |
+
+Score 2 depends on each asset's **role**: mail server, web server or domain. AbuseBox works it out from what the checks see, and you can set it under **Edit**. A host that has answered mail once stays a mail server when port 25 stops answering, since that is when it matters. When nothing settles it the role is "not known" and nothing is left out.
+
+Neither score is a probability. Both add up findings the checks made, so assets can be ranked, and both show every factor. What score 2 left out, and why, is listed under it.

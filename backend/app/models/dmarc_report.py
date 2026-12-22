@@ -1,9 +1,10 @@
 from datetime import UTC, datetime
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.session import Base
+from app.db.types import UTCNaive
 
 
 class DmarcReport(Base):
@@ -18,8 +19,8 @@ class DmarcReport(Base):
     # Report metadata
     org_name: Mapped[str] = mapped_column(String(255), nullable=False)
     report_id: Mapped[str] = mapped_column(String(255), nullable=False)
-    date_begin: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    date_end: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    date_begin: Mapped[datetime | None] = mapped_column(UTCNaive, nullable=True)
+    date_end: Mapped[datetime | None] = mapped_column(UTCNaive, nullable=True)
     email: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     # Published policy snapshot
@@ -32,7 +33,7 @@ class DmarcReport(Base):
     # Raw XML stored for reference
     raw_xml: Mapped[str | None] = mapped_column(Text, nullable=True)
 
-    created: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC), nullable=False)
+    created: Mapped[datetime] = mapped_column(UTCNaive, default=lambda: datetime.now(UTC), nullable=False)
 
     records = relationship("DmarcReportRecord", back_populates="report", cascade="all, delete-orphan")
     user = relationship("User")

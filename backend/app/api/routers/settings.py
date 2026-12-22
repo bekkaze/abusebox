@@ -1,4 +1,5 @@
 import threading
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
@@ -91,6 +92,30 @@ def run_scheduler_now(user: User = Depends(require_superuser)):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="A check cycle is already running.")
     threading.Thread(target=run_cycle, daemon=True, name="abusebox-manual-cycle").start()
     return {"started": True}
+
+
+# --- Risk score ----------------------------------------------------------------
+
+class RiskSettings(BaseModel):
+    # 2 is a preview: it knows a mail server from a website. The default moves
+    # to it in AbuseBox 2.0.
+    risk_model: Literal[1, 2]
+
+
+@router.get("/risk/", response_model=RiskSettings)
+def get_risk_settings(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    return RiskSettings(risk_model=get_app_settings(db).risk_model)
+
+
+@router.put("/risk/", response_model=RiskSettings)
+def update_risk_settings(
+    payload: RiskSettings, db: Session = Depends(get_db), user: User = Depends(require_superuser),
+):
+    """Which score ranks the assets, for everyone on this install."""
+    row = get_app_settings(db)
+    row.risk_model = payload.risk_model
+    db.commit()
+    return RiskSettings(risk_model=row.risk_model)
 
 
 # --- Notifications -------------------------------------------------------------

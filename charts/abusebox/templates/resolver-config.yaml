@@ -1,0 +1,23 @@
+{{- if .Values.resolver.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "abusebox.fullname" . }}-resolver
+  labels:
+    {{- include "abusebox.labels" . | nindent 4 }}
+data:
+  # On top of the image's defaults, as unbound/abusebox.conf is for Compose.
+  abusebox.conf: |
+    server:
+        # Many clusters have no IPv6 route; skip it instead of timing out.
+        do-ip6: no
+        # Only the backend asks, over the pod's loopback. The image answers all
+        # private addresses, which is every other pod, so refuse those. Two
+        # halves of each range, because the narrower rule wins.
+        access-control: 10.0.0.0/9 refuse
+        access-control: 10.128.0.0/9 refuse
+        access-control: 172.16.0.0/13 refuse
+        access-control: 172.24.0.0/13 refuse
+        access-control: 192.168.0.0/17 refuse
+        access-control: 192.168.128.0/17 refuse
+{{- end }}

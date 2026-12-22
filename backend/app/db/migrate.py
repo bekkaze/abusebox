@@ -24,6 +24,8 @@ importlib.import_module("app.models")
 logger = logging.getLogger(__name__)
 
 BASELINE_REVISION = "0001"
+# Any fixed number: it only has to be the same in every AbuseBox process.
+_MIGRATION_LOCK = 0x41425558
 _MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 
 
@@ -73,4 +75,8 @@ def run_migrations(engine: Engine) -> None:
             command.stamp(_alembic_config(connection), BASELINE_REVISION)
 
     with engine.begin() as connection:
+        if engine.dialect.name == "postgresql":
+            # Two containers starting together, as in a rolling update, would
+            # otherwise both try to create the same tables. Released on commit.
+            connection.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": _MIGRATION_LOCK})
         command.upgrade(_alembic_config(connection), "head")

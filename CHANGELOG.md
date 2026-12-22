@@ -6,10 +6,36 @@ Upgrading is `docker compose pull && docker compose up -d` unless a release says
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-22
+
+What your monitoring achieved, what moved each risk score, a preview of a score that knows a mail server from a website, and PostgreSQL and Kubernetes as options.
+
+Nothing about your current scores changes on upgrade. **If you run AbuseBox without Docker, see the Vite fix below.**
+
+### Added
+
+- **Outcomes**, a new page: listings that appeared and cleared, how long they lasted, how long a removal took, and whether it still held 30 days later, by list and by cause, next to the period before. It says which dates the data covers. Times are only as fine as your check interval, and a listing that was already there when you added the asset is counted but not timed.
+- Outcomes export to CSV and JSON. The files hold totals only, with no hostname or address. AbuseBox sends them nowhere.
+- **Risk score over time** on each asset, with the cause of every move of 10 points or more. Past checks are scored again from their stored results, so the history is there from the first day. A check whose blacklists did not answer is a gap, not a recovery.
+- **Biggest movers** on the dashboard: whose score rose or fell most in the last 7 days, and why.
+- **Risk score 2, as a preview.** It scores each asset for what it is. A mail server is judged on port 25, its mail certificate, reverse DNS and STARTTLS instead of its website. A provider's range listing no longer counts against a web server. A listing that came back after removal counts for more. **Settings → Risk score** shows both scores side by side with the reason for each difference. Score 1 stays the default until 2.0. See [Risk score](docs/configuration.md#risk-score).
+- **Roles**: mail server, web server or domain, worked out from what the checks see, or set under **Edit** and on CIDR imports.
+- **PostgreSQL** as an option, with `docker-compose.postgres.yml` and a command that copies an existing SQLite database across. The copy never changes the SQLite file. The test suite runs on both databases. SQLite stays the default. See [PostgreSQL](docs/installation.md#postgresql).
+- **Helm chart** for Kubernetes, attached to each release. See [Kubernetes](docs/installation.md#kubernetes).
+- API: `/outcomes/`, `/outcomes/export/`, `/hostname/movers/`, `/hostname/risk-preview/`, `/hostname/{id}/risk-history/` and `/settings/risk/`, and `role` on an asset. No existing field or endpoint changed.
+
 ### Fixed
 
+- **A listing could be logged, and alerted, twice.** When a check got no answer from the blacklists, the next one that did reported the same listing as new. If the listing had cleared by then, the clearing was never logged at all. A listing now stays open until its own list answers that it is gone, however long that takes.
+- A list that did not answer no longer reads as a delisting while the other lists did. The asset stays listed, and says which list went silent.
+- A listing first seen in a check that was too incomplete to report could go without an alert. It is now announced by the next check that is complete.
+- Pointing an asset at another address no longer carries the old address's listing over.
+- Changing `.env` and running `docker compose up -d` could leave the UI answering 502, because only the backend was recreated and it had moved to another address. The frontend now restarts with it. `git pull` for this one, since it is in `docker-compose.yml`.
+- One row a bulk or CIDR import could not save no longer loses the rows before it.
 - A TLS warning on the SSL check could repeat OpenSSL's own error text. It now uses AbuseBox's wording, like every other failure.
 - cross-spawn 7.1.2 ([GHSA-w3gc-668g-rf8f](https://github.com/advisories/GHSA-w3gc-668g-rf8f), [GHSA-m6qr-m48x-3xhh](https://github.com/advisories/GHSA-m6qr-m48x-3xhh)). Used only when linting on a development machine, and never in the images.
+- **Manual installs: update now.** Vite 6.4.6 fixes a critical flaw that lets anyone who can reach the development server run code on it ([GHSA-p4f5-76q4-ffq7](https://github.com/advisories/GHSA-p4f5-76q4-ffq7)), and `yarn dev` listens on every network interface unless `VITE_DEV_HOST` says otherwise. Run `git pull`, then `yarn install` in `frontend/`, and restart it. The Docker images serve built files with nginx and are not affected.
+- React Router 7.18.8, for [GHSA-2rq8-3rm6-2w8f](https://github.com/advisories/GHSA-2rq8-3rm6-2w8f) and [GHSA-qhgm-jj2j-75wj](https://github.com/advisories/GHSA-qhgm-jj2j-75wj). Both are in its server mode, which AbuseBox does not use.
 - Base images: Node.js 22.23.5 for the build and nginx 1.30.8.
 
 ## [1.6.0] - 2026-11-18

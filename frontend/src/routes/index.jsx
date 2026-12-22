@@ -25,6 +25,7 @@ const BulkCheck = lazy(() => import("../pages/dashboard/BulkCheck"));
 const DmarcReports = lazy(() => import("../pages/dashboard/DmarcReports"));
 const Settings = lazy(() => import("../pages/dashboard/Settings"));
 const Activity = lazy(() => import("../pages/dashboard/Activity"));
+const Outcomes = lazy(() => import("../pages/dashboard/Outcomes"));
 
 function LazyPage({ children }) {
   return (
@@ -65,6 +66,7 @@ const Routes = () => {
             { path: 'blacklist-check', element: <LazyPage><BlacklistCheck /></LazyPage> },
             { path: 'assets', element: <LazyPage><Assets /></LazyPage> },
             { path: 'activity', element: <LazyPage><Activity /></LazyPage> },
+            { path: 'outcomes', element: <LazyPage><Outcomes /></LazyPage> },
             { path: 'assets/:id', element: <LazyPage><AssetDetail /></LazyPage> },
             // Old URL from v1.0; kept so bookmarks still work.
             { path: 'blacklist-monitor', element: <LazyPage><Assets /></LazyPage> },
