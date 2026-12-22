@@ -28,6 +28,7 @@ Nothing about your current scores changes on upgrade.
 
 - **A listing could be logged, and alerted, twice.** When a check got no answer from the blacklists, the next one that did reported the same listing as new. If the listing had cleared by then, the clearing was never logged at all. AbuseBox now goes by each list's last answer.
 - A list that did not answer no longer reads as a delisting while the other lists did.
+- Changing `.env` and running `docker compose up -d` could leave the UI answering 502, because only the backend was recreated and it had moved to another address. The frontend now restarts with it. `git pull` for this one, since it is in `docker-compose.yml`.
 - One row a bulk or CIDR import could not save no longer loses the rows before it.
 - A TLS warning on the SSL check could repeat OpenSSL's own error text. It now uses AbuseBox's wording, like every other failure.
 - cross-spawn 7.1.2 ([GHSA-w3gc-668g-rf8f](https://github.com/advisories/GHSA-w3gc-668g-rf8f), [GHSA-m6qr-m48x-3xhh](https://github.com/advisories/GHSA-m6qr-m48x-3xhh)). Used only when linting on a development machine, and never in the images.

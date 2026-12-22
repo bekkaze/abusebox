@@ -44,9 +44,13 @@ services:
     # Wait for the API to answer /health, not merely for its container to be
     # created: the backend runs migrations at startup, and until those finish
     # nginx proxies /api to a socket that refuses the connection.
+    # `restart`: nginx looks the backend's address up once, at start. A backend
+    # recreated on its own, as after a change to .env, can come back at another
+    # address, and every request would answer 502 until nginx restarts too.
     depends_on:
       backend:
         condition: service_healthy
+        restart: true
     # nginx serves the built UI and proxies /api to the backend, so the UI
     # works from any hostname and the API docs are at /api/swagger/.
     environment:

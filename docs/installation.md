@@ -103,7 +103,7 @@ docker compose pull && docker compose up -d
 
 The database is migrated automatically on start, and your data is kept. (Built from source? `git pull && docker compose up -d --build`.)
 
-**1.7.0** needs nothing else. `git pull` as well if you want `docker-compose.postgres.yml`.
+**1.7.0** needs nothing else. `git pull` as well for the changes to `docker-compose.yml` and for `docker-compose.postgres.yml`.
 
 Most releases need nothing else. The few that do are below, and the [changelog](../CHANGELOG.md) has the full detail for every version.
 
